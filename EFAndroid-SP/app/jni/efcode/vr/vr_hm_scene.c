@@ -96,7 +96,7 @@ static struct {
 	int				numFp;
 	refEntity_t		beams[VR_HM_MAX_BEAMS];
 	int				numBeams;
-	refEntity_t		near[VR_HM_MAX_NEAR];
+	refEntity_t		nearEnts[VR_HM_MAX_NEAR];
 	int				numNear;
 	struct { vec3_t org; float intensity, r, g, b; } lights[VR_HM_MAX_LIGHTS];
 	int				numLights;
@@ -171,7 +171,7 @@ int VR_HM_SceneAddEntity( const void *entPtr ) {
 		if ( vhs.numNear >= VR_HM_MAX_NEAR ) {
 			return 0;
 		}
-		vhs.near[vhs.numNear++] = *ent;
+		vhs.nearEnts[vhs.numNear++] = *ent;
 		return 1;
 	}
 	return 0;
@@ -214,7 +214,7 @@ static void VR_HM_SceneFlush( void ) {
 		re.AddRefEntityToScene( &vhs.beams[i] );
 	}
 	for ( i = 0; i < vhs.numNear; i++ ) {
-		re.AddRefEntityToScene( &vhs.near[i] );
+		re.AddRefEntityToScene( &vhs.nearEnts[i] );
 	}
 	for ( i = 0; i < vhs.numLights; i++ ) {
 		re.AddLightToScene( vhs.lights[i].org, vhs.lights[i].intensity, vhs.lights[i].r, vhs.lights[i].g, vhs.lights[i].b );
@@ -490,7 +490,7 @@ void VR_HM_SceneRender( const void *refdefPtr ) {
 
 	// flashes, puffs and smoke at a recent flash point or muzzle: moved by as much as that point
 	for ( i = 0; i < vhs.numNear; i++ ) {
-		refEntity_t *e = &vhs.near[i];
+		refEntity_t *e = &vhs.nearEnts[i];
 		vec3_t ref, d;
 		const vrHmMove_t *m = VR_HM_FindFlash( e->origin, VR_HM_NEAR_MATCH, VR_HM_NEAR_MATCH, ref );
 
