@@ -80,8 +80,8 @@ Each frame is one of three kinds (`R_VR_FrameKind` in `tr_vr.c`):
 
 | Kind | When | Eyes | 2D quad |
 |---|---|---|---|
-| Game | otherwise | fresh, both eyes | HUD: lazy follow, translucent |
-| Menu | `vr_uiState` 1 (a UI has the keys, or loading) | frozen, dimmed | menu: soft follow (or `vr_menuFollow 0`, `vr_menuHeadLocked`), translucent |
+| Game | otherwise | fresh, both eyes | HUD: soft follow, 4:3, translucent |
+| Menu | `vr_uiState` 1 (a UI has the keys, or loading) | frozen, dimmed | menu: stays where it opened (or `vr_menuHeadLocked`), translucent |
 | Theater | `cg_cameraActive`, or `vr_uiState` 2 (Bink or in-game cinematic) | frozen, dimmed | big screen, opaque |
 
 - `RE_BeginFrame` calls `VR_BeginFrame( wantEyes, dim )`. That polls the events, runs
@@ -143,24 +143,38 @@ and an sRGB image means the compositor decodes it. So:
   `XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT` over the world, so the HUD floats and the rest is
   see-through. Opaque 2D (menu backgrounds) covers the quad. This is an approximation: additive-only
   2D (some glows) can be invisible where nothing else covers it.
-- **Size.** The quad is `width` metres wide; its height follows the 2D image's aspect.
-- **HUD** (`vr_hudDistance` 1.2 m, `vr_hudWidth` 1.2 m, `vr_hudHeight` −0.1 m, `vr_hudFollow` 2,
-  `vr_hudFollowAngle` 30°): 0 = world-locked where it was placed, 1 = head-locked, 2 = lazy follow, the
-  default. Lazy follow keeps the HUD level and at the head's position; it turns only once the head
-  looks more than `vr_hudFollowAngle` away, then eases back (about 8 % of the gap per frame) until
-  within 2°. That keeps it readable without being glued to the eyes.
-- **Menus** (`vr_menuDistance` 0.7 m, `vr_menuWidth` 0.9 m, `vr_menuDim` 0.6, `vr_menuFollow` 1,
-  `vr_menuFollowLag` 0.25 s, `vr_menuHeadLocked` 0): placed in front of the head when the menu opens, then
-  a soft follow: every frame the quad eases toward the head's yaw and pitch (an exponential approach by
-  the display time that went by: about 63 % of the gap in `vr_menuFollowLag` seconds, so it is the same at
-  any frame rate), with a 2° band that absorbs head jitter, and it keeps to the head's position. It stays
-  upright (no roll) and is tilted to face a head that looks up or down (pitch limited to 60°). The pointer
-  intersects the quad as submitted, tilt included (`VR_GetLastQuadPitch`). `vr_menuFollow 0` keeps the
-  menu where it opened; `vr_menuHeadLocked 1` locks it to the head (no laser then). The world behind is
-  frozen (the last eye images, resubmitted with their own poses, so it stays put when the head turns)
-  and dimmed. The distances were 1.8 m (HUD) and 2 m (menu) at first, then 1.2 m and 1 m (round 3, K10),
-  and the menu is at about arm's length since round 4. They are archived cvars, so `vr_layoutVersion`
-  (now 2) resets a saved config to the new numbers once.
+- **Size.** The quad is `width` metres wide; its height follows the 2D image's aspect, except the HUD's
+  (below).
+- **HUD** (`vr_hudDistance` 0.8 m, `vr_hudWidth` 0.7 m, `vr_hudHeight` −0.05 m, `vr_hudFollow` 3,
+  `vr_hudFollowLag` 0.2 s, `vr_hudAspect` 1). Follow modes: 0 = world-locked where it was placed, 1 =
+  head-locked, 2 = lazy follow (it turns only once the head looks more than `vr_hudFollowAngle`, 30°, away,
+  then eases back), 3 = soft follow, the default: every frame the quad eases toward the head's yaw and pitch
+  (an exponential approach by the display time that went by: about 63 % of the gap in `vr_hudFollowLag`
+  seconds, the same at any frame rate), with a 2° band that absorbs head jitter, and it keeps to the head's
+  position. It stays upright (no roll) and is tilted to face a head that looks up or down (pitch limited to
+  60°); `vr_hudHeight` runs along the tilted quad's own up axis, so the HUD stays the same distance below the
+  gaze. The crosshair, the aim laser and dot and the Use highlight are in the world, not on this layer.
+  - **Shape.** The game draws its HUD on a 640 × 480 screen. On a wide window that is stretched across the
+    whole width (single player, and Holomatch modules without wide-screen support), pillarboxed into a 4:3
+    box in the middle (`cg_forceAspect 1`; Holomatch's own modules with `cl_flexibleDisplay` 1 or 2), or laid
+    out for the wide window (cMod's `cg_aspectCorrect 1`). With `vr_hudAspect 1` the first goes on a 4:3 quad
+    (which undoes the stretch) and the second shows only its box (the quad's `imageRect` is the box, so the
+    side bars are left out); the third keeps the window's shape at the same width, so its corners land where
+    a 4:3 HUD's do (`R_VR_HudPlacement` in `tr_vr.c`, `aspect` and `cropX` in `vrQuadPlacement_t`).
+  - **Size.** 0.7 m wide at 0.8 m is about 47° × 36° for the 640 × 480 screen: the corners (health and
+    armour bottom left, ammo bottom right) are some 23° from the middle of the view, and the figures are
+    about 1.15 times as tall as on the 1.2 m HUD of round 3 (36° against 31° for the screen's height) and
+    no longer stretched sideways. Console notify lines are drawn in
+    window pixels, so on the 4:3 quad they are narrower than on the flat screen.
+- **Menus** (`vr_menuDistance` 1.0 m, `vr_menuWidth` 1.3 m, `vr_menuDim` 0.6, `vr_menuHeadLocked` 0):
+  placed in front of the head when the menu opens and kept there, upright, so a button stays put while the
+  head turns toward it and the pointer reaches the edges. `vr_menuHeadLocked 1` locks it to the head (no
+  laser then). Loading and connecting screens use this layer too. The world behind is frozen (the last eye
+  images, resubmitted with their own poses, so it stays put when the head turns) and dimmed.
+- **History.** The distances were 1.8 m (HUD) and 2 m (menu) at first, then 1.2 m and 1 m (round 3, K10). In
+  round 4 the menus were made to follow the head at 0.7 m for a while, but a following menu moves its buttons
+  away while the head turns toward them, so they stay put again and the HUD follows instead. The cvars are
+  archived, so `vr_layoutVersion` (now 3) resets a saved config to the current numbers once.
   - **Opening from a running game** holds the first `VR_MENU_SETTLE` (3) frames: the world stays frozen, the
     2D layer re-shows its last image (a frame that doesn't acquire a new canvas image: the runtime shows the
     last released one, as it does for the frozen eyes) and nothing is dimmed, so the single-player menu's
@@ -205,8 +219,9 @@ and an sRGB image means the compositor decodes it. So:
 | `vr_resolutionScale` | 1.0 | latched; 0.5 to 1.5 times the recommended eye size, rounded to a multiple of 8 |
 | `vr_msaa` | 4 | latched; eye MSAA samples |
 | `vr_refreshRate` | 72 | latched; Hz, the closest offered rate |
-| `vr_hudDistance`, `vr_hudWidth`, `vr_hudHeight`, `vr_hudFollow`, `vr_hudFollowAngle` | 1.2, 1.2, −0.1, 2, 30 | HUD quad |
-| `vr_menuDistance`, `vr_menuWidth`, `vr_menuFollow`, `vr_menuFollowLag`, `vr_menuHeadLocked`, `vr_menuDim`, `vr_menuLaser` | 0.7, 0.9, 1, 0.25, 0, 0.6, 1 | menu quad, and its laser |
+| `vr_hudDistance`, `vr_hudWidth`, `vr_hudHeight`, `vr_hudFollow`, `vr_hudFollowLag`, `vr_hudFollowAngle`, `vr_hudAspect` | 0.8, 0.7, −0.05, 3, 0.2, 30, 1 | HUD quad |
+| `vr_menuDistance`, `vr_menuWidth`, `vr_menuHeadLocked`, `vr_menuDim`, `vr_menuLaser` | 1.0, 1.3, 0, 0.6, 1 | menu quad, and its laser |
+| `vr_layoutVersion` | | set by the game: the placement defaults a saved config was last reset to (3) |
 | `vr_debugFrames` | 0 | log what every frame submits; `vr_screenshot <n>` writes n frames in a row, numbered by that frame |
 | `vr_cutsceneScreen`, `vr_theaterDistance`, `vr_theaterWidth`, `vr_theaterDim` | 1, 4.0, 4.4, 0.85 | big screen |
 | `vr_uiState` | | read-only, set by the client |

@@ -299,7 +299,8 @@ All 2D already goes to the HUD and menu quad (RENDERING.md). In H1:
   pointing nowhere. The engine sets `cg_drawCrosshair 0` while H1 is active, with the same
   save-and-restore as the bob cvars (archived in cMod, cmod:cgame/cg_main.c:158). The laser and dot
   replace it.
-- **The HUD** (health, ammo, the team overlay): the lazy-follow quad as it is. The pillarbox bars are
+- **The HUD** (health, ammo, the team overlay): the HUD quad as in single player (soft follow; cMod's
+  wide-screen HUD keeps the window's shape, see RENDERING.md, The 2D layer). The pillarbox bars are
   already skipped in VR (`client/cl_scrn.c:954`).
 - **The scoreboard** (`+info`, cmod:cgame/cg_consolecmds.c:255) and the objectives (`+analysis`,
   :268): drawn by the cgame in 2D, so they show on the HUD quad as they are. Both need a button

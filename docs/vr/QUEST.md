@@ -264,8 +264,10 @@ wheel and the menu pointer).
 | `vr_turnSpeed` | 150 | smooth turn, degrees per second at full deflection |
 | `vr_stickDeadzone` | 0.25 | thumbstick dead zone (0..0.9) |
 | `vr_menuLaser` | 1 | 0 = no laser from the hand to the menu cursor |
-| `vr_hudDistance`, `vr_hudWidth` | 1.2, 1.2 | the HUD's distance and width in metres (were 1.8 and 1.5; a config saved by an older build is reset to these once, through `vr_layoutVersion`) |
-| `vr_menuDistance`, `vr_menuWidth` | 1.0, 1.3 | the menu's distance and width in metres (were 2.0 and 2.0; the same one-time reset) |
+| `vr_hudDistance`, `vr_hudWidth`, `vr_hudHeight` | 0.8, 0.7, −0.05 | the HUD's distance, width and height (of its middle, against eye level) in metres (were 1.8 and 1.5, then 1.2 and 1.2; a config saved by an older build is reset to these once, through `vr_layoutVersion`) |
+| `vr_hudFollow`, `vr_hudFollowLag` | 3, 0.2 | 3 = the HUD follows the head smoothly, `vr_hudFollowLag` seconds behind; 2 = the old lazy follow (turns once the head has looked `vr_hudFollowAngle`, 30°, away), 1 = locked to the head, 0 = stays where it was placed |
+| `vr_hudAspect` | 1 | 1 = the HUD keeps the game's 4:3 shape; 0 = the whole window's picture, stretched as on a wide flat screen |
+| `vr_menuDistance`, `vr_menuWidth` | 1.0, 1.3 | the menu's distance and width in metres (were 2.0 and 2.0; the same one-time reset). Menus stay where they open |
 | `vr_debugFrames` | 0 | debugging: log what each frame submits; `vr_screenshot <n>` then writes n frames in a row, numbered by the same frame |
 | `vr_menuCursorSpeed` | 500 | menu cursor speed from the right thumbstick, pixels per second |
 | `vr_leftHanded` | 0 | 1 = the weapon in the left hand (its trigger fires and its grip is alternate fire; the other hand's trigger jumps and its grip crouches) |
@@ -317,19 +319,23 @@ From the first session on a headset (2026-11-27); the numbers are the owner's.
   mipmap/MSAA cure for sub-pixel highlights), and the flare visibility test, which reads its
   result one frame late while the previous frame may still be drawing. Headset checks:
   `r_flares 0`; and `vr_msaa 0` (then `vid_restart`) against the default 4.
-- **10. The HUD and the menu layer may float too far away; menus lag behind the head.** *Changed (vr-menu,
-  round 4), to judge on a headset.* Round 3 moved the HUD to 1.2 m (1.2 m wide) and the menu to 1.0 m (1.3 m
-  wide), and its one-time reset does reach a saved config (checked in the simulator: a config holding 2.0 m
-  came up at 1.0 m). What still looked far and lagging: the loading and connecting screens weren't counted
-  as menus, so they went on the HUD's layer (1.2 m, turning only once the head had looked 30° away, then
-  catching up), and the menus themselves stayed where they opened. Now menus, the loading screen and the
-  connecting screen share the menu layer at about arm's length (0.7 m, 0.9 m wide; `vr_layoutVersion` 2
-  resets a saved config once) and follow the head smoothly, a little behind it (`vr_menuFollow`,
-  `vr_menuFollowLag` 0.25 s): upright, tilted toward a head that looks up or down, with the pointer and laser
-  on the tilted panel. The intro movies and cutscenes stay on the big screen; the weapon wheel is unchanged.
-  If the follow is uncomfortable, `vr_menuFollow 0` keeps a menu where it opened and `vr_menuHeadLocked 1`
-  locks it to the head; `vr_menuDistance`/`vr_menuWidth` set the size (keep the width about 1.3 times the
-  distance).
+- **10. The HUD (health, armour, ammo) floats far away and looks wrong.** *Changed (vr-hud, round 4), to
+  judge on a headset.* The HUD was 1.2 m away and 1.2 m wide, turned only once the head had looked 30° away
+  and then swung round, and the single-player HUD, which the game draws on a 640 × 480 screen stretched
+  across the wide window, came out stretched, with health and ammo small and far out in the corners. Now the
+  HUD is a panel 0.8 m away and 0.7 m wide that follows the head smoothly, a little behind it (an ease toward
+  the head's yaw and pitch, `vr_hudFollowLag` 0.2 s, with a 2° band for head jitter, kept upright), and it
+  keeps the game's 4:3 shape (`vr_hudAspect`): the figures are larger and unstretched, and the corners are
+  about 23° from the middle of the view. A HUD pillarboxed into a 4:3 box (`cg_forceAspect 1`) shows only its
+  box, without the black bars; cMod's wide-screen Holomatch HUD (`cg_aspectCorrect 1`) keeps the window's
+  shape at the same width, so its corners land in the same place (its figures are smaller; `cg_aspectCorrect
+  0` gives the same 4:3 HUD as single player). An earlier change (vr-menu) made the menus follow the head
+  instead, which moved a menu's buttons away while the head turned toward them: menus, the loading screen and
+  the connecting screen are again a panel that stays where it opened, 1.0 m away and 1.3 m wide.
+  `vr_layoutVersion` 3 resets the HUD's distance, width, height and follow mode and the menu's distance and
+  width once, also in configs from that version (checked in the simulator). To tune on the headset:
+  `vr_hudDistance`, `vr_hudWidth` (keep it a little under the distance), `vr_hudHeight`, `vr_hudFollowLag`
+  (0 = locked to the head), `vr_hudFollow 2` for the old lazy follow.
 - **The start screen (launcher) is untested on a headset.** Checked in an Android emulator only, at
   the Quest panel's size (1280 × 800 dp): the pages' layout (no label cut off), the name and password
   keyboards, the imports through Android's pickers (a CD image, a .bin with its .cue, a BaseEF folder,
