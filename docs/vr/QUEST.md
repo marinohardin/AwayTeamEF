@@ -80,6 +80,13 @@ look and wording follow the desktop launchers: the header with the title letteri
 left, Player, Game Files and Saves & Settings on the right, and "AwayTeamEF for Meta Quest
 <version>" at the bottom. The system Back button goes back a page.
 
+The panel opens at 1280 × 800 dp (the manifest's `<layout>`, landscape; a 2D app without one gets
+Horizon OS's portrait default of 400 × 640 dp, which is what made the first start screen look
+broken). Below 1100 dp wide the two columns stack, every page scrolls, dialogs shrink to the panel,
+and the panel can be resized between 800 × 500 dp and Horizon OS's maximum. The start screen logs
+its size, density and layout at startup and after a resize (`adb logcat -s AwayTeamEF`, lines
+starting `panel`).
+
 | Button | Starts the game with | Then |
 |---|---|---|
 | Single Player: Play | `+set com_holomatch 0` | the game's main menu |

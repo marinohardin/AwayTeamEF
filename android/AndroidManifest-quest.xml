@@ -55,7 +55,16 @@
             android:launchMode="singleTask"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:windowSoftInputMode="stateAlwaysHidden"
+            android:screenOrientation="landscape"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboard|keyboardHidden"
             android:exported="true">
+            <!-- the panel's size when it opens (Horizon OS panel sizing): the layout was designed at
+                 1280 x 800 dp (the same 16:10 as Meta's 1024 x 640 default). Without this (and the
+                 landscape orientation above) a 2D app gets the portrait default of 400 x 640 dp. The
+                 pages scroll and re-flow below 1100 dp wide, so the player may resize it freely;
+                 the minimum keeps the header and the server list readable. -->
+            <layout android:defaultWidth="1280dp" android:defaultHeight="800dp"
+                android:minWidth="800dp" android:minHeight="500dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

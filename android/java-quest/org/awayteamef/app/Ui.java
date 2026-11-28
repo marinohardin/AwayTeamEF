@@ -136,6 +136,45 @@ final class Ui {
         return c;
     }
 
+    /**
+     * Side-by-side columns when the panel is wide (Cols.WIDE_DP and up), stacked one under the
+     * other when it is narrower. Children are added like in a row: Ui.weight(w) (and gapLeft for
+     * the space between); the switch happens at measure time, so a resized panel re-flows by itself.
+     */
+    static final class Cols extends LinearLayout {
+        static final float WIDE_DP = 1100;
+        private final float d;
+        Cols(Activity a) {
+            super(a);
+            d = a.getResources().getDisplayMetrics().density;
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.TOP);
+        }
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            boolean wide = MeasureSpec.getMode(wSpec) == MeasureSpec.UNSPECIFIED
+                    || MeasureSpec.getSize(wSpec) / d >= WIDE_DP;
+            if (wide != (getOrientation() == HORIZONTAL)) setOrientation(wide ? HORIZONTAL : VERTICAL);
+            for (int i = 0; i < getChildCount(); i++) {
+                View c = getChildAt(i);
+                LayoutParams lp = (LayoutParams) c.getLayoutParams();
+                if (c.getTag(0x7f0f0001) == null) {          // remember the row version
+                    c.setTag(0x7f0f0001, new float[]{lp.weight, lp.leftMargin});
+                }
+                float[] o = (float[]) c.getTag(0x7f0f0001);
+                if (wide) {
+                    lp.width = 0; lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    lp.weight = o[0]; lp.leftMargin = (int) o[1]; lp.topMargin = 0;
+                } else {
+                    lp.width = ViewGroup.LayoutParams.MATCH_PARENT; lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    lp.weight = 0; lp.leftMargin = 0; lp.topMargin = i > 0 ? Math.round(8 * d) : 0;
+                }
+            }
+            super.onMeasure(wSpec, hSpec);
+        }
+    }
+
+    Cols cols() { return new Cols(a); }
+
     LinearLayout row() {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);

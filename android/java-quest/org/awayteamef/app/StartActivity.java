@@ -90,6 +90,7 @@ public class StartActivity extends Activity {
         super.onCreate(savedInstanceState);
         Log.i(TAG, "StartActivity onCreate" + (fromGame(getIntent()) ? " (back from the game)" : ""));
         ui = new Ui(this);
+        logPanel("onCreate");
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         backupPrefs = getSharedPreferences(SaveBackup.PREFS, MODE_PRIVATE);
         // getObbDir() has the system create the OBB folder (an app can't make it on Android 11+)
@@ -108,8 +109,33 @@ public class StartActivity extends Activity {
         overlay.setVisibility(View.GONE);
         overlay.setBackgroundColor(Color.argb(150, 0, 0, 0));
         overlay.setClickable(true);       // the page under a dialog takes no taps
+        overlay.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                // the panel was resized with a dialog open: refit it
+                if (r - l == or - ol || overlay.getChildCount() == 0) return;
+                View c = overlay.getChildAt(0);
+                ViewGroup.LayoutParams lp = c.getLayoutParams();
+                int w = dialogWidth();
+                if (lp != null && lp.width != w) { lp.width = w; c.setLayoutParams(lp); }
+            }
+        });
         root.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+    }
+
+    /** The panel's size, for the headset check: adb logcat -s AwayTeamEF. */
+    private void logPanel(String when) {
+        android.content.res.Configuration c = getResources().getConfiguration();
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        Log.i(TAG, "panel " + when + ": " + c.screenWidthDp + "x" + c.screenHeightDp + " dp, "
+                + m.widthPixels + "x" + m.heightPixels + " px, density " + m.density + " (" + m.densityDpi
+                + " dpi), font scale " + c.fontScale + ", layout " + (c.screenWidthDp >= Ui.Cols.WIDE_DP ? "two columns" : "stacked"));
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);       // the panel was resized: the layout re-flows by itself
+        logPanel("resized");
     }
 
     private static boolean fromGame(Intent i) {
@@ -240,8 +266,7 @@ public class StartActivity extends Activity {
         LinearLayout p = ui.column();
         p.addView(header("Choose how you want to play."));
 
-        LinearLayout cols = ui.row();
-        cols.setGravity(Gravity.TOP);
+        LinearLayout cols = ui.cols();
         LinearLayout left = ui.column(), right = ui.column();
         cols.addView(left, Ui.weight(1.15f));
         cols.addView(right, ui.gapLeft(Ui.weight(1), 26));
@@ -569,7 +594,7 @@ public class StartActivity extends Activity {
         intro.setPadding(0, ui.dp(12), 0, ui.dp(14));
         p.addView(intro);
 
-        LinearLayout tiles = ui.row();
+        LinearLayout tiles = ui.cols();
         tiles.setGravity(Gravity.TOP);
         tile(tiles, "💿", "CD image", ".iso, or .bin with its .cue (pick both). The game's CD has pak0; the Expansion Pack's CD brings "
                 + "patch 1.2 (pak1, pak2) and pak3.", "Choose Image…", true, new Runnable() {
@@ -764,6 +789,12 @@ public class StartActivity extends Activity {
 
     interface Choice { void chose(int index); }
 
+    /** 760 dp, or the panel's width less a margin when the panel is narrower. */
+    private int dialogWidth() {
+        int w = overlay.getWidth() > 0 ? overlay.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        return Math.min(ui.dp(760), w - ui.dp(48));
+    }
+
     private LinearLayout dialogBox() {
         overlay.removeAllViews();
         LinearLayout box = ui.column();
@@ -772,7 +803,7 @@ public class StartActivity extends Activity {
         box.setClickable(true);
         ScrollView sc = new ScrollView(this);
         sc.addView(box);
-        overlay.addView(sc, new FrameLayout.LayoutParams(ui.dp(760), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        overlay.addView(sc, new FrameLayout.LayoutParams(dialogWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         overlay.setVisibility(View.VISIBLE);
         return box;
     }
@@ -945,8 +976,7 @@ public class StartActivity extends Activity {
     private void showCoopJoin() {
         LinearLayout p = ui.column();
         p.addView(topBar("Join a Co-op Game"));
-        LinearLayout cols = ui.row();
-        cols.setGravity(Gravity.TOP);
+        LinearLayout cols = ui.cols();
         LinearLayout left = ui.column(), right = ui.column();
         cols.addView(left, Ui.weight(1));
         cols.addView(right, ui.gapLeft(Ui.weight(1), 26));
