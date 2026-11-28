@@ -1148,8 +1148,8 @@ void SCR_UpdateScreen( void ) {
 		} else if ( clc.state == CA_CINEMATIC || CL_InGameCinematicActive() ) {
 			state = 2;
 		} else if ( SP_IsLoading() || ( clc.state >= CA_CONNECTING && clc.state < CA_ACTIVE ) ) {
-			// a loading or connecting screen: on the menu's layer (in front of the eyes, following
-			// the head), not on the HUD's, which only turns once the head has looked well away
+			// a loading or connecting screen: on the menu's layer, a large panel that stays where it
+			// opened, not on the HUD's, which is small and moves with the head
 			state = 1;
 		}
 		if ( VR_HM_Active() ) {

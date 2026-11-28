@@ -82,7 +82,7 @@ typedef enum {
 } vrProjection_t;
 
 typedef enum {
-	VR_QUAD_HUD,		// in-game HUD: lazy-follows the head's yaw
+	VR_QUAD_HUD,		// in-game HUD: follows the head softly (vr_hudFollow)
 	VR_QUAD_MENU,		// menus and console: placed in front of the head when it opens
 	VR_QUAD_THEATER,	// cutscenes and cinematics: a large screen, placed when it starts
 	VR_QUAD_WHEEL,		// in play with the weapon wheel open: placed in front of the head when it
@@ -92,16 +92,19 @@ typedef enum {
 
 typedef struct {
 	float		distance;		// metres in front of the head
-	float		width;			// metres; the height follows the canvas' aspect
-	float		height;			// metres above (+) or below (-) eye level
+	float		width;			// metres; the height follows the canvas' aspect (or aspect)
+	float		height;			// metres above (+) or below (-) eye level (along the quad's own up
+								// axis when it is tilted)
 	int			follow;			// 0 world-locked where placed, 1 head-locked, 2 lazy yaw follow,
 								// 3 soft follow (VR_QUAD_FOLLOW_SOFT)
 	float		followAngle;	// lazy follow: degrees of head yaw before the quad turns after it
 	float		followLag;		// soft follow: seconds the quad takes to close most (63 %) of the gap
+	float		aspect;			// the quad's height / width; 0 = the shown part of the canvas' own
+	float		cropX;			// share of the canvas' width left out on each side (0 = all of it)
 } vrQuadPlacement_t;
 
 /*
-Soft follow (menus): every frame the quad eases toward the head's yaw and pitch, a little behind it,
+Soft follow (the HUD): every frame the quad eases toward the head's yaw and pitch, a little behind it,
 so it stays in front of the eyes without a dead zone and a snap; it stays upright (no roll) and faces
 the head. Head jitter of less than about two degrees doesn't move it.
 */
@@ -188,7 +191,7 @@ void		VR_EndFrame( const vrFrameLayers_t *layers );
 // (OpenXR axes, metres), yaw about +Y (radians, 0 = facing +Z, toward a head looking down -Z)
 // and size in metres. Returns 0 when no quad went out last frame or it was head-locked.
 int			VR_GetLastQuad( vrQuadMode_t *mode, float centre[3], float *yaw, float size[2] );
-// the same quad's pitch (radians, + = tilted to face a head looking up; 0 = upright, as the HUD)
+// the same quad's pitch (radians, + = tilted to face a head looking up; 0 = upright, as menus are)
 float		VR_GetLastQuadPitch( void );
 // the red menu laser, from the weapon hand to the menu cursor: both ends in the reference space
 // (OpenXR axes, metres), set by the engine's input every frame while a menu has the keys; NULL

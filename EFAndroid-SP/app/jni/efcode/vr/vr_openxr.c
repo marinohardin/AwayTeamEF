@@ -1771,17 +1771,19 @@ static XrSpace VR_PlaceQuad( vrQuadMode_t mode, const vrQuadPlacement_t *p, XrPo
 		a->position[2] = head[2];
 
 		{
-			// upright (no roll), turned to face the head: yaw about +Y, then pitch about +X
+			// upright (no roll), turned to face the head: yaw about +Y, then pitch about +X. The
+			// centre is distance along the quad's forward axis and height along its own up axis,
+			// so a HUD below eye level stays below the gaze when the head looks up or down.
 			const float sy = sinf( a->yaw * 0.5f ), cy = cosf( a->yaw * 0.5f );
 			const float sp = sinf( a->pitch * 0.5f ), cp = cosf( a->pitch * 0.5f );
-			const float hd = cosf( a->pitch ) * p->distance;
+			const float hd = cosf( a->pitch ) * p->distance - sinf( a->pitch ) * p->height;
 
 			pose->orientation.x = cy * sp;
 			pose->orientation.y = sy * cp;
 			pose->orientation.z = -sy * sp;
 			pose->orientation.w = cy * cp;
 			pose->position.x = a->position[0] - sinf( a->yaw ) * hd;
-			pose->position.y = a->position[1] + sinf( a->pitch ) * p->distance + p->height;
+			pose->position.y = a->position[1] + sinf( a->pitch ) * p->distance + cosf( a->pitch ) * p->height;
 			pose->position.z = a->position[2] - cosf( a->yaw ) * hd;
 		}
 		return vr.space;
@@ -2077,11 +2079,23 @@ void VR_EndFrame( const vrFrameLayers_t *layers ) {
 		quad.layerFlags = layers->quadOpaque ? 0 : XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
 		quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
 		quad.subImage.swapchain = vr.canvas.handle;
-		quad.subImage.imageRect.extent.width = (int32_t)vr.canvas.width;
-		quad.subImage.imageRect.extent.height = (int32_t)vr.canvas.height;
+		{
+			// all of the canvas, or its middle (cropX: a HUD pillarboxed into a 4:3 box shows only
+			// the box); the height from the shown part's aspect, or the placement's own (aspect: a
+			// HUD stretched across a wide canvas goes back to its 4:3 shape)
+			int32_t cropX = 0;
+
+			if ( layers->placement.cropX > 0.0f && layers->placement.cropX < 0.5f ) {
+				cropX = (int32_t)( layers->placement.cropX * (float)vr.canvas.width + 0.5f );
+			}
+			quad.subImage.imageRect.offset.x = cropX;
+			quad.subImage.imageRect.extent.width = (int32_t)vr.canvas.width - 2 * cropX;
+			quad.subImage.imageRect.extent.height = (int32_t)vr.canvas.height;
+			quad.size.width = layers->placement.width;
+			quad.size.height = layers->placement.aspect > 0.0f ? layers->placement.width * layers->placement.aspect :
+				layers->placement.width * (float)quad.subImage.imageRect.extent.height / (float)quad.subImage.imageRect.extent.width;
+		}
 		quad.space = VR_PlaceQuad( layers->quadMode, &layers->placement, &quad.pose );
-		quad.size.width = layers->placement.width;
-		quad.size.height = layers->placement.width * (float)vr.canvas.height / (float)vr.canvas.width;
 		list[layerCount++] = (const XrCompositionLayerBaseHeader *)&quad;
 		vr.lastQuadMode = (int)layers->quadMode;
 		vr.lastQuadLocal = quad.space == vr.space;
@@ -2104,11 +2118,13 @@ void VR_EndFrame( const vrFrameLayers_t *layers ) {
 		float hp[3], hy;
 
 		VR_HeadPose( hp, &hy );
-		VR_Log( 0, "VR frame %u: world %d, dim %.2f, quad mode %d at %.3f %.3f %.3f yaw %.4f pitch %.4f (head yaw %.4f pitch %.4f) size %.3f x %.3f, laser %d from %.4f %.4f %.4f to %.4f %.4f %.4f, "
+		VR_Log( 0, "VR frame %u: world %d, dim %.2f, quad mode %d at %.3f %.3f %.3f yaw %.4f pitch %.4f (head yaw %.4f pitch %.4f) size %.3f x %.3f rect %d %d %d %d, laser %d from %.4f %.4f %.4f to %.4f %.4f %.4f, "
 			"%d layers%s\n", vr.frameNumber, (int)projection, ( layers->dim && vr.dimmer.released ) ? vr.dimmerAlpha : 0.0f,
 			vr.lastQuadMode, vr.lastQuadCentre[0], vr.lastQuadCentre[1], vr.lastQuadCentre[2], vr.lastQuadYaw,
 			vr.lastQuadMode >= 0 ? vr.lastQuadPitch : 0.0f, hy, VR_HeadPitch(),
-			vr.lastQuadSize[0], vr.lastQuadSize[1], laserOn, vr.laserFrom[0], vr.laserFrom[1], vr.laserFrom[2],
+			vr.lastQuadSize[0], vr.lastQuadSize[1], vr.lastQuadMode >= 0 ? (int)quad.subImage.imageRect.offset.x : 0, 0,
+			vr.lastQuadMode >= 0 ? (int)quad.subImage.imageRect.extent.width : 0,
+			vr.lastQuadMode >= 0 ? (int)quad.subImage.imageRect.extent.height : 0, laserOn, vr.laserFrom[0], vr.laserFrom[1], vr.laserFrom[2],
 			vr.laserTo[0], vr.laserTo[1], vr.laserTo[2], layerCount, vr.frameActive ? "" : " (not active)" );
 	}
 

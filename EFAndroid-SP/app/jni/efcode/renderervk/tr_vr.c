@@ -30,11 +30,11 @@ static cvar_t	*vr_hudWidth;
 static cvar_t	*vr_hudHeight;
 static cvar_t	*vr_hudFollow;
 static cvar_t	*vr_hudFollowAngle;
+static cvar_t	*vr_hudFollowLag;
+static cvar_t	*vr_hudAspect;
 static cvar_t	*vr_menuDistance;
 static cvar_t	*vr_menuWidth;
 static cvar_t	*vr_menuHeadLocked;
-static cvar_t	*vr_menuFollow;
-static cvar_t	*vr_menuFollowLag;
 static cvar_t	*vr_menuDim;
 static cvar_t	*vr_cutsceneScreen;
 static cvar_t	*vr_theaterDistance;
@@ -92,6 +92,21 @@ until the capture frame, up to VR_THUMB_WAIT frames after the menu opens, even w
 */
 #define VR_THUMB_WAIT	4
 
+/*
+The layer placement defaults (vr_layoutVersion resets a saved config to these once). The HUD is about
+as near as a held tablet and 0.7 m wide, so the game's 640 x 480 screen spans about 47 x 36 degrees:
+its corners (health, armour, ammo) are some 23 degrees from the middle of the view, a glance rather
+than a turn, and the figures are larger than at 1.2 m. The menus are a large panel that stays put.
+*/
+#define VR_LAYOUT_VERSION	3
+#define VR_LAYOUT_VERSION_STRING	"3"
+#define VR_HUD_DISTANCE		"0.8"
+#define VR_HUD_WIDTH		"0.7"
+#define VR_HUD_HEIGHT		"-0.05"
+#define VR_HUD_FOLLOW		"3"
+#define VR_MENU_DISTANCE	"1.0"
+#define VR_MENU_WIDTH		"1.3"
+
 static void R_VR_Recenter_f( void ) {
 	VR_Recenter();
 }
@@ -134,44 +149,48 @@ void R_VR_Register( void ) {
 	vr_refreshRate = R_VR_Cvar( "vr_refreshRate", "72", CVAR_ARCHIVE_ND | CVAR_LATCH, "0", "144", CV_FLOAT,
 		"VR: display refresh rate to ask the headset for, in Hz (0: its default). Requires vid_restart." );
 
-	vr_hudDistance = R_VR_Cvar( "vr_hudDistance", "1.2", CVAR_ARCHIVE_ND, "0.5", "5", CV_FLOAT,
+	vr_hudDistance = R_VR_Cvar( "vr_hudDistance", VR_HUD_DISTANCE, CVAR_ARCHIVE_ND, "0.4", "5", CV_FLOAT,
 		"VR: distance of the HUD in metres." );
-	vr_hudWidth = R_VR_Cvar( "vr_hudWidth", "1.2", CVAR_ARCHIVE_ND, "0.3", "5", CV_FLOAT,
+	vr_hudWidth = R_VR_Cvar( "vr_hudWidth", VR_HUD_WIDTH, CVAR_ARCHIVE_ND, "0.2", "5", CV_FLOAT,
 		"VR: width of the HUD in metres." );
-	vr_hudHeight = R_VR_Cvar( "vr_hudHeight", "-0.1", CVAR_ARCHIVE_ND, "-2", "2", CV_FLOAT,
+	vr_hudHeight = R_VR_Cvar( "vr_hudHeight", VR_HUD_HEIGHT, CVAR_ARCHIVE_ND, "-2", "2", CV_FLOAT,
 		"VR: height of the HUD's centre above eye level, in metres." );
-	vr_hudFollow = R_VR_Cvar( "vr_hudFollow", "2", CVAR_ARCHIVE_ND, "0", "2", CV_INTEGER,
-		"VR: the HUD 0 stays where it was placed, 1 is locked to the head, 2 turns after the head once it has looked away (vr_hudFollowAngle)." );
+	vr_hudFollow = R_VR_Cvar( "vr_hudFollow", VR_HUD_FOLLOW, CVAR_ARCHIVE_ND, "0", "3", CV_INTEGER,
+		"VR: the HUD 0 stays where it was placed, 1 is locked to the head, 2 turns after the head once it has looked away "
+		"(vr_hudFollowAngle), 3 follows the head smoothly, a little behind it (vr_hudFollowLag)." );
 	vr_hudFollowAngle = R_VR_Cvar( "vr_hudFollowAngle", "30", CVAR_ARCHIVE_ND, "0", "90", CV_FLOAT,
 		"VR: degrees the head may turn away before the HUD follows it (vr_hudFollow 2)." );
+	vr_hudFollowLag = R_VR_Cvar( "vr_hudFollowLag", "0.2", CVAR_ARCHIVE_ND, "0", "2", CV_FLOAT,
+		"VR: how far the HUD lags behind the head (vr_hudFollow 3): seconds to close most of the gap (0 = none)." );
+	vr_hudAspect = R_VR_Cvar( "vr_hudAspect", "1", CVAR_ARCHIVE_ND, "0", "1", CV_INTEGER,
+		"VR: 1 = the HUD keeps the game's 4:3 shape (a HUD stretched across a wide window is unstretched, a "
+		"pillarboxed one shows only its box); 0 = the whole window's picture, as on the flat screen." );
 
-	vr_menuDistance = R_VR_Cvar( "vr_menuDistance", "0.7", CVAR_ARCHIVE_ND, "0.4", "5", CV_FLOAT,
+	vr_menuDistance = R_VR_Cvar( "vr_menuDistance", VR_MENU_DISTANCE, CVAR_ARCHIVE_ND, "0.5", "5", CV_FLOAT,
 		"VR: distance of the menu screen in metres." );
-	vr_menuWidth = R_VR_Cvar( "vr_menuWidth", "0.9", CVAR_ARCHIVE_ND, "0.3", "6", CV_FLOAT,
+	vr_menuWidth = R_VR_Cvar( "vr_menuWidth", VR_MENU_WIDTH, CVAR_ARCHIVE_ND, "0.3", "6", CV_FLOAT,
 		"VR: width of the menu screen in metres." );
 	vr_menuHeadLocked = R_VR_Cvar( "vr_menuHeadLocked", "0", CVAR_ARCHIVE_ND, "0", "1", CV_INTEGER,
-		"VR: 1 = the menu is locked to the head (over vr_menuFollow)." );
-	vr_menuFollow = R_VR_Cvar( "vr_menuFollow", "1", CVAR_ARCHIVE_ND, "0", "1", CV_INTEGER,
-		"VR: 1 = the menu follows the head smoothly, a little behind it; 0 = it stays where it opened." );
-	vr_menuFollowLag = R_VR_Cvar( "vr_menuFollowLag", "0.25", CVAR_ARCHIVE_ND, "0", "2", CV_FLOAT,
-		"VR: how far the following menu lags behind the head: seconds to close most of the gap (0 = none)." );
+		"VR: 0 the menu stays where it opened, 1 it is locked to the head." );
 	vr_menuDim = R_VR_Cvar( "vr_menuDim", "0.6", CVAR_ARCHIVE_ND, "0", "1", CV_FLOAT,
 		"VR: how much the frozen world behind a menu is darkened (0 none, 1 black)." );
 
 	// The layer cvars are archived, so a config saved by an older build still holds the old default
-	// distances and sizes, and a new default would never reach it. Version 1 of the layout moved the
-	// HUD and the menu closer (K10): once, those four go to the new defaults. Version 2 brought the
-	// menu to about arm's length (0.7 m, 0.9 m wide) and made it follow the head.
+	// distances and sizes, and a new default would never reach it, so vr_layoutVersion resets them
+	// once. Version 1 moved the HUD and the menu closer (K10). Version 2 had the menus at 0.7 m
+	// following the head, which made their buttons move away while the head turned toward them.
+	// Version 3: the menus stay where they open again, at version 1's 1.0 m and 1.3 m, and the HUD
+	// is closer, in its 4:3 shape, and follows the head smoothly.
 	vr_layoutVersion = R_VR_Cvar( "vr_layoutVersion", "0", CVAR_ARCHIVE_ND, "0", "100", CV_INTEGER,
 		"VR: which defaults the HUD and menu placement cvars were last reset to (set by the game)." );
-	if ( vr_layoutVersion->integer < 1 ) {
-		ri.Cvar_Set( "vr_hudDistance", "1.2" );
-		ri.Cvar_Set( "vr_hudWidth", "1.2" );
-	}
-	if ( vr_layoutVersion->integer < 2 ) {
-		ri.Cvar_Set( "vr_menuDistance", "0.7" );
-		ri.Cvar_Set( "vr_menuWidth", "0.9" );
-		ri.Cvar_Set( "vr_layoutVersion", "2" );
+	if ( vr_layoutVersion->integer < VR_LAYOUT_VERSION ) {
+		ri.Cvar_Set( "vr_hudDistance", VR_HUD_DISTANCE );
+		ri.Cvar_Set( "vr_hudWidth", VR_HUD_WIDTH );
+		ri.Cvar_Set( "vr_hudHeight", VR_HUD_HEIGHT );
+		ri.Cvar_Set( "vr_hudFollow", VR_HUD_FOLLOW );
+		ri.Cvar_Set( "vr_menuDistance", VR_MENU_DISTANCE );
+		ri.Cvar_Set( "vr_menuWidth", VR_MENU_WIDTH );
+		ri.Cvar_Set( "vr_layoutVersion", VR_LAYOUT_VERSION_STRING );
 	}
 
 	vr_cutsceneScreen = R_VR_Cvar( "vr_cutsceneScreen", "1", CVAR_ARCHIVE_ND, "0", "1", CV_INTEGER,
@@ -353,6 +372,53 @@ void R_VR_BeginFrame( void ) {
 	r_vrFrame = qtrue;
 }
 
+/*
+The HUD's placement. The game draws its HUD on a 640 x 480 screen, and on a wide window it is either
+stretched across the whole width (single player, and Holomatch's modules without wide-screen support),
+pillarboxed into a 4:3 box in the middle (single player's 4:3 option, cg_forceAspect, and Holomatch's
+own modules with flexible display 1 or 2), or laid out for the wide window itself (cMod's
+cg_aspectCorrect 1, the default; cMod's modules with cg_aspectCorrect 0 stretch it). The flat
+screen shows that as it is; in VR the HUD is its own panel, so with vr_hudAspect the first two get
+their 4:3 shape back: the stretched one on a 4:3 panel (the stretch is undone), the pillarboxed one
+by showing only its box. A wide layout keeps the window's shape at the same width, so its corners
+land where a 4:3 HUD's would.
+*/
+static void R_VR_HudPlacement( vrQuadPlacement_t *p ) {
+	p->distance = vr_hudDistance->value;
+	p->width = vr_hudWidth->value;
+	p->height = vr_hudHeight->value;
+	p->follow = vr_hudFollow->integer;
+	p->followAngle = vr_hudFollowAngle->value;
+	p->followLag = vr_hudFollowLag->value;
+	p->aspect = 0.0f;
+	p->cropX = 0.0f;
+	if ( vr_hudAspect->integer && glConfig.vidWidth * 3 > glConfig.vidHeight * 4 ) {
+		int boxed;
+
+		if ( ri.Cvar_VariableIntegerValue( "com_holomatch" ) ) {
+			const int flexible = ri.Cvar_VariableIntegerValue( "cl_flexibleDisplay" );
+
+			if ( ri.Cvar_VariableIntegerValue( "cl_cmodModules" ) ) {
+				// cMod's modules place their HUD themselves, whatever cl_flexibleDisplay says
+				if ( ri.Cvar_VariableIntegerValue( "cg_aspectCorrect" ) ) {
+					return;	// laid out for the wide window
+				}
+				boxed = 0;	// stretched
+			} else if ( flexible == 3 ) {
+				return;	// the status bar at the bottom, the rest in the corners of the wide window
+			} else {
+				boxed = flexible == 1 || flexible == 2;
+			}
+		} else {
+			boxed = ri.Cvar_VariableIntegerValue( "cg_forceAspect" ) != 0;
+		}
+		p->aspect = 0.75f;
+		if ( boxed ) {
+			p->cropX = 0.5f * ( 1.0f - ( glConfig.vidHeight * 4.0f / 3.0f ) / (float)glConfig.vidWidth );
+		}
+	}
+}
+
 void R_VR_EndFrame( void ) {
 	vrFrameLayers_t layers;
 
@@ -368,11 +434,7 @@ void R_VR_EndFrame( void ) {
 		layers.dim = VR_GetComfortFade() > 0.0f;	// the head is in a wall
 		layers.vignette = 1;						// shown while moving or turning (vr_comfortVignette)
 		layers.quadMode = VR_QUAD_HUD;
-		layers.placement.distance = vr_hudDistance->value;
-		layers.placement.width = vr_hudWidth->value;
-		layers.placement.height = vr_hudHeight->value;
-		layers.placement.follow = vr_hudFollow->integer;
-		layers.placement.followAngle = vr_hudFollowAngle->value;
+		R_VR_HudPlacement( &layers.placement );
 		if ( vr_wheelOpen->integer ) {
 			// the weapon wheel is drawn on the canvas: in front of the head where it opened, and
 			// held there, so the hand can point at it
@@ -381,6 +443,8 @@ void R_VR_EndFrame( void ) {
 			layers.placement.width = vr_wheelWidth->value;
 			layers.placement.height = vr_wheelHeight->value;
 			layers.placement.follow = 0;
+			layers.placement.aspect = 0.0f;	// the wheel is drawn on the whole canvas, unstretched
+			layers.placement.cropX = 0.0f;
 		}
 		break;
 	case VRF_MENU:
@@ -389,11 +453,7 @@ void R_VR_EndFrame( void ) {
 			// still the HUD on the frozen world, as the last game frame left them
 			layers.projection = VR_PROJ_FROZEN;
 			layers.quadMode = VR_QUAD_HUD;
-			layers.placement.distance = vr_hudDistance->value;
-			layers.placement.width = vr_hudWidth->value;
-			layers.placement.height = vr_hudHeight->value;
-			layers.placement.follow = vr_hudFollow->integer;
-			layers.placement.followAngle = vr_hudFollowAngle->value;
+			R_VR_HudPlacement( &layers.placement );
 			break;
 		}
 		layers.projection = r_vrKind == VRF_MENU_LIVE && vk_vr_eyes_written() ? VR_PROJ_FRESH : VR_PROJ_FROZEN;
@@ -401,8 +461,7 @@ void R_VR_EndFrame( void ) {
 		layers.quadMode = VR_QUAD_MENU;
 		layers.placement.distance = vr_menuDistance->value;
 		layers.placement.width = vr_menuWidth->value;
-		layers.placement.follow = vr_menuHeadLocked->integer ? 1 : vr_menuFollow->integer ? VR_QUAD_FOLLOW_SOFT : 0;
-		layers.placement.followLag = vr_menuFollowLag->value;
+		layers.placement.follow = vr_menuHeadLocked->integer ? 1 : 0;	// it stays where it opened
 		layers.laser = vr_menuLaser->integer;
 		break;
 	case VRF_THEATER:
