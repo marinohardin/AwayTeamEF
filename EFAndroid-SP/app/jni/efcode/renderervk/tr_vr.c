@@ -244,7 +244,9 @@ void R_VR_Register( void ) {
 }
 
 void R_VR_Print( int isError, const char *msg ) {
-	ri.Printf( isError ? PRINT_WARNING : PRINT_ALL, "%s", msg );
+	// status lines stay in the console and the log but off the on-screen notify lines;
+	// errors still show
+	ri.Printf( isError ? PRINT_WARNING : PRINT_ALL, isError ? "%s" : "[skipnotify]%s", msg );
 }
 
 void R_VR_SetOptions( void ) {

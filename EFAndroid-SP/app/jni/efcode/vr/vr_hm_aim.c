@@ -268,7 +268,7 @@ static void VR_HM_DebugEvents( void ) {
 		static int lastNum[MAX_GENTITIES], lastTime[MAX_GENTITIES];
 
 		if ( players && es->solid && es->solid != SOLID_BMODEL ) {
-			Com_Printf( "vrhm solid: snap %d ent %d etype %d base %.1f %.1f %.1f solid 0x%x\n", cl.snap.serverTime,
+			Com_Printf( "[skipnotify]vrhm solid: snap %d ent %d etype %d base %.1f %.1f %.1f solid 0x%x\n", cl.snap.serverTime,
 				es->number, es->eType, es->pos.trBase[0], es->pos.trBase[1], es->pos.trBase[2], es->solid );
 		}
 
@@ -278,7 +278,7 @@ static void VR_HM_DebugEvents( void ) {
 		}
 		lastNum[es->number] = es->eType;
 		lastTime[es->number] = es->pos.trTime;
-		Com_Printf( "vrhm event: snap %d ent %d etype %d base %.1f %.1f %.1f origin2 %.1f %.1f %.1f other %d\n",
+		Com_Printf( "[skipnotify]vrhm event: snap %d ent %d etype %d base %.1f %.1f %.1f origin2 %.1f %.1f %.1f other %d\n",
 			cl.snap.serverTime, es->number, es->eType, es->pos.trBase[0], es->pos.trBase[1], es->pos.trBase[2],
 			es->origin2[0], es->origin2[1], es->origin2[2], es->otherEntityNum );
 	}
@@ -424,7 +424,7 @@ void VR_HM_Cmd( usercmd_t *cmd ) {
 
 	if ( vha.debug->integer && ( vha.debug->integer >= 2 || Sys_Milliseconds() - vha.lastPrint >= 500 ) ) {
 		vha.lastPrint = Sys_Milliseconds();
-		Com_Printf( "vrhm aim: st %d state %d w %d body %.2f eye %.2f %.2f %.2f view %.3f %.3f sent %d %d %d delta %d %d %d "
+		Com_Printf( "[skipnotify]vrhm aim: st %d state %d w %d body %.2f eye %.2f %.2f %.2f view %.3f %.3f sent %d %d %d delta %d %d %d "
 			"P %.2f %.2f %.2f Q %.2f %.2f %.2f M %.2f %.2f %.2f qhit %d qblock %d mblock %d move %d %d\n",
 			cmd->serverTime, state, ps->weapon, bodyYaw, eye[0], eye[1], eye[2], viewAngles[PITCH], viewAngles[YAW],
 			vha.sent[0], vha.sent[1], vha.sent[2], ps->delta_angles[0], ps->delta_angles[1], ps->delta_angles[2],

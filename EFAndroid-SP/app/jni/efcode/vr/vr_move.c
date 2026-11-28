@@ -391,7 +391,7 @@ void VR_Move_Frame( const void *inState, int game, float dt ) {
 	if ( vm.debugMove->integer && Sys_Milliseconds() - vm.lastPrint > ( vm.debugMove->integer > 1 ? 100 : 500 ) ) {
 		const vmRecord_t *last = vm.histCount ? &vm.hist[( vm.histNext + VM_HISTORY - 1 ) % VM_HISTORY] : NULL;
 		vm.lastPrint = Sys_Milliseconds();
-		Com_Printf( "vrmove: t %d head off %+.3f %+.3f %+.3f m, want %+.3f %+.3f, stick %.2f, crouch head %d button %d, fade %.2f, %s,"
+		Com_Printf( "[skipnotify]vrmove: t %d head off %+.3f %+.3f %+.3f m, want %+.3f %+.3f, stick %.2f, crouch head %d button %d, fade %.2f, %s,"
 			" body %.1f %.1f %.1f vh %d yaw %.1f eye %.1f %.1f %.1f\n", Sys_Milliseconds(),
 			vm.head[0] - vm.anchor[0], vm.head[1] - vm.anchor[1], vm.head[2] - vm.anchor[2],
 			vm.want[0], vm.want[1], vm.stickMag, vm.headCrouch, vm.crouchButton, vm.fade,
@@ -469,7 +469,7 @@ int VR_Move_LeanButtons( void ) {
 		static int next;
 		if ( Sys_Milliseconds() >= next ) {
 			next = Sys_Milliseconds() + 500;
-			Com_Printf( "vrmove: lean %d (head left %+.2f units)\n", b, head.origin[1] );
+			Com_Printf( "[skipnotify]vrmove: lean %d (head left %+.2f units)\n", b, head.origin[1] );
 		}
 	}
 	return VM_SP_BUTTON_VRLEAN | ( ( b & 0xff ) << 16 );
@@ -513,7 +513,7 @@ static qboolean VM_IntoWall( const vec3_t origin, const vec3_t dir ) {
 	VectorMA( origin, VM_LADDER_REACH, dir, end );
 	CM_BoxTrace( &tr, origin, end, mins, maxs, 0, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, qfalse );
 	if ( vm.debugMove->integer > 2 ) {
-		Com_Printf( "vrmove: ladder wall trace start %d all %d frac %.2f normal %.2f %.2f %.2f\n", tr.startsolid, tr.allsolid, tr.fraction,
+		Com_Printf( "[skipnotify]vrmove: ladder wall trace start %d all %d frac %.2f normal %.2f %.2f %.2f\n", tr.startsolid, tr.allsolid, tr.fraction,
 			tr.plane.normal[0], tr.plane.normal[1], tr.plane.normal[2] );
 	}
 	if ( tr.startsolid || tr.allsolid || tr.fraction >= 1.0f ) {
@@ -549,7 +549,7 @@ void VR_Move_LadderCmd( usercmd_t *cmd ) {
 	}
 	if ( !VM_OnLadder( origin, viewHeight ) ) {
 		if ( vm.debugMove->integer > 2 ) {
-			Com_Printf( "vrmove: not on a ladder at %.1f %.1f %.1f vh %d\n", origin[0], origin[1], origin[2], viewHeight );
+			Com_Printf( "[skipnotify]vrmove: not on a ladder at %.1f %.1f %.1f vh %d\n", origin[0], origin[1], origin[2], viewHeight );
 		}
 		return;
 	}
@@ -637,7 +637,7 @@ void VR_Move_LadderCmd( usercmd_t *cmd ) {
 		static int next;
 		if ( Sys_Milliseconds() >= next ) {
 			next = Sys_Milliseconds() + 250;
-			Com_Printf( "vrmove: ladder at %.1f %.1f %.1f, pitch %+.1f, climb %+.2f: move %d %d %d -> %d %d %d\n",
+			Com_Printf( "[skipnotify]vrmove: ladder at %.1f %.1f %.1f, pitch %+.1f, climb %+.2f: move %d %d %d -> %d %d %d\n",
 				origin[0], origin[1], origin[2], pitch, c, cmd->forwardmove, cmd->rightmove, cmd->upmove,
 				ClampChar( (int)floorf( fm * len + 0.5f ) ), ClampChar( (int)floorf( rm * len + 0.5f ) ),
 				ClampChar( (int)floorf( um * len + 0.5f ) ) );

@@ -206,7 +206,7 @@ static void VR_GameCmd( int input, qboolean down, int time ) {
 	const char *cmd = vr_map[input].gameCmd;
 
 	if ( vrc.debugInput->string[0] ) {
-		Com_Printf( "VR input: %s %s%s\n", down ? "press" : "release", cmd, vrc.hm ? " (Holomatch)" : "" );
+		Com_Printf( "[skipnotify]VR input: %s %s%s\n", down ? "press" : "release", cmd, vrc.hm ? " (Holomatch)" : "" );
 	}
 
 	if ( input == IN_CROUCH ) {
@@ -330,7 +330,7 @@ static void VR_SnapStep( int time, qboolean toEnd ) {
 	want = vrc.snapTotal * f * f * ( 3.0f - 2.0f * f );
 	step = want - vrc.snapDone;
 	if ( vrc.debugInput->string[0] ) {
-		Com_Printf( "VR snap: +%d ms step %.2f of %.1f, yaw %.2f\n", time - vrc.snapStart, step, vrc.snapTotal, cl.viewangles[YAW] + step );
+		Com_Printf( "[skipnotify]VR snap: +%d ms step %.2f of %.1f, yaw %.2f\n", time - vrc.snapStart, step, vrc.snapTotal, cl.viewangles[YAW] + step );
 	}
 	if ( step != 0.0f ) {
 		cl.viewangles[YAW] += step;
@@ -449,7 +449,7 @@ static void VR_MenuPointer( int time ) {
 		CL_MouseEvent( -10000, -10000, time );
 		CL_MouseEvent( (int)x, (int)y, time );
 		if ( vrc.debugInput->string[0] && ( !vrc.pointerSeen || (int)x != (int)vrc.pointerLast[0] || (int)y != (int)vrc.pointerLast[1] ) ) {
-			Com_Printf( "VR pointer: menu cursor to %d %d\n", (int)x, (int)y );
+			Com_Printf( "[skipnotify]VR pointer: menu cursor to %d %d\n", (int)x, (int)y );
 		}
 		vrc.pointerLast[0] = x;
 		vrc.pointerLast[1] = y;
@@ -595,7 +595,7 @@ void VR_EngineInput( const vrInputState_t *real ) {
 		if ( vrc.prevHeldSince && !vrc.prevRecentered && time - vrc.prevHeldSince >= VR_RECENTER_HOLD ) {
 			VR_Recenter();
 			vrc.prevRecentered = qtrue;
-			Com_Printf( "VR: recentred\n" );
+			Com_Printf( "[skipnotify]VR: recentred\n" );
 		}
 
 		if ( vrc.wheelTry && !VR_Wheel_IsOpen() ) {
@@ -640,7 +640,7 @@ void VR_EngineInput( const vrInputState_t *real ) {
 		if ( vrc.weapArmed && ay > VR_SNAP_ON && ay > ax ) {
 			Cbuf_AddText( in->turn[1] > 0 ? "weapnext\n" : "weapprev\n" );
 			if ( vrc.debugInput->string[0] ) {
-				Com_Printf( "VR input: stick %s\n", in->turn[1] > 0 ? "weapnext" : "weapprev" );
+				Com_Printf( "[skipnotify]VR input: stick %s\n", in->turn[1] > 0 ? "weapnext" : "weapprev" );
 			}
 			vrc.weapArmed = qfalse;
 		} else if ( ay < VR_SNAP_REARM ) {

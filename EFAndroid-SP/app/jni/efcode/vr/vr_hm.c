@@ -104,7 +104,7 @@ static void VR_HM_Apply( void ) {
 
 		c->existed = ( flags & CVAR_NONEXISTENT ) ? qfalse : qtrue;
 		if ( c->existed && VR_HM_Protected( flags ) ) {
-			Com_Printf( "VR Holomatch: %s is protected by the cgame, left as it is\n", c->name );
+			Com_Printf( "[skipnotify]VR Holomatch: %s is protected by the cgame, left as it is\n", c->name );
 			continue;
 		}
 		Q_strncpyz( c->saved, c->existed ? Cvar_VariableString( c->name ) : "", sizeof( c->saved ) );
@@ -160,7 +160,7 @@ void VR_HM_UpdateCvars( int active ) {
 	if ( active != vr_hmWasActive ) {
 		vr_hmWasActive = active ? qtrue : qfalse;
 		VR_HM_AimReset();
-		Com_Printf( "VR Holomatch: %s\n", active ? "active (aim from the hand)" : "off" );
+		Com_Printf( "[skipnotify]VR Holomatch: %s\n", active ? "active (aim from the hand)" : "off" );
 	}
 }
 

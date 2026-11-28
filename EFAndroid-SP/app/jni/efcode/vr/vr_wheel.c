@@ -233,13 +233,13 @@ static void VR_Wheel_Shut( int pick, int rampMs, const char *why ) {
 		const int w = vw.list.weapon[vw.hover];
 
 		if ( w == vw.list.current ) {
-			Com_Printf( "VR wheel: kept weapon %d (%s) after %d ms\n", w, vw.list.name[vw.hover], now - vw.openedAt );
+			Com_Printf( "[skipnotify]VR wheel: kept weapon %d (%s) after %d ms\n", w, vw.list.name[vw.hover], now - vw.openedAt );
 		} else {
-			Com_Printf( "VR wheel: picked weapon %d (%s) after %d ms\n", w, vw.list.name[vw.hover], now - vw.openedAt );
+			Com_Printf( "[skipnotify]VR wheel: picked weapon %d (%s) after %d ms\n", w, vw.list.name[vw.hover], now - vw.openedAt );
 			Cbuf_AddText( va( "weapon %d\n", w ) );
 		}
 	} else {
-		Com_Printf( "VR wheel: closed, no pick (%s) after %d ms\n", why, now - vw.openedAt );
+		Com_Printf( "[skipnotify]VR wheel: closed, no pick (%s) after %d ms\n", why, now - vw.openedAt );
 	}
 	vw.hover = vw.lastPointer = vw.lastStick = HOVER_NONE;
 }
@@ -254,12 +254,12 @@ int VR_Wheel_Open( void ) {
 		return 1;
 	}
 	if ( !VR_Wheel_GetList( &vw.list ) ) {
-		Com_Printf( "VR wheel: no weapon list\n" );
+		Com_Printf( "[skipnotify]VR wheel: no weapon list\n" );
 		return 0;
 	}
 	blocked = VR_Wheel_Blocked( &vw.list );
 	if ( blocked ) {
-		Com_Printf( "VR wheel: not opened (%s)\n", blocked );
+		Com_Printf( "[skipnotify]VR wheel: not opened (%s)\n", blocked );
 		return 0;
 	}
 	vw.isOpen = qtrue;
@@ -272,7 +272,7 @@ int VR_Wheel_Open( void ) {
 		VR_Wheel_SetSpeed( vw.slowMotion->value, WHEEL_RAMP_IN );
 	}
 	VR_Haptic( VR_Wheel_Hand(), 0.3f, 0.02f );
-	Com_Printf( "VR wheel: open, %d weapons, current %d, %s\n", vw.list.count, vw.list.current,
+	Com_Printf( "[skipnotify]VR wheel: open, %d weapons, current %d, %s\n", vw.list.count, vw.list.current,
 		vw.slowed ? va( "time x%.2f", vw.slowMotion->value ) :
 		VR_Wheel_Holomatch() ? "time unchanged (Holomatch)" :
 		VR_Wheel_Coop() ? "time unchanged (co-op)" : "time unchanged" );
