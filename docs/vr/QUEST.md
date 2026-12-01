@@ -35,6 +35,8 @@ Size (1.5.0): flat 3.1 MB; Quest 3.2 MB (the loader adds about 0.4 MB stripped).
 
 ## Install on a Quest 2
 
+For players: see [INSTALL-QUEST.md](INSTALL-QUEST.md). This section is the developer version (adb, logs).
+
 1. **Developer mode.** Register as a developer (a free Meta developer organization), then in the
    Meta Horizon phone app: Devices → the headset → Headset settings → Developer mode → on.
    Reboot the headset.
