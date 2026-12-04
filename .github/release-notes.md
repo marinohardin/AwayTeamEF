@@ -21,8 +21,9 @@ The launcher on each platform helps you point the game at your data. **Every pla
 ### Linux & Steam Deck
 - **Update Now.** The Linux launcher downloads the new version itself, shows its progress, checks it against GitHub's checksum and replaces the AppImage, then restarts. On a Steam Deck in Gaming Mode there's no browser or Desktop Mode trip any more. (This helps from the next update on: getting 1.5.2 is still the old way.)
 - **A calmer right stick.** On the Deck, the look stick turns at half its old top speed and small tilts turn slowly for aiming. Change it with the launcher's new **Controller look** slider (single player and Holomatch) or single player's Gamepad look.
-- **The trackpad and touchscreen work in menus** in Gaming Mode: the trackpad moves the cursor, and a tap or drag puts it under your finger.
-- **No extra smoothing on the trackpad** in play, so the view follows your finger more closely.
+- **The sticks and trackpad work in menus.** Either stick moves the menu cursor and A clicks; Steam's default Deck layout makes the right trackpad a stick, so it moves the cursor too. A tap on the touchscreen clicks where you touch.
+- **The on-screen keyboard stops popping up** every time a menu opens in Gaming Mode. Press Steam+X when you want it, to type a save name.
+- **No extra smoothing on a mouse trackpad** in play. For aim that follows your finger exactly, set the right trackpad to **As Mouse** in the game's Steam controller layout.
 
 ### Single player & everyone
 - **Saves replace an older save of the same name on Windows.** Quicksave, autosave checkpoints and the holodeck's exit save used to keep the first file ever written, so `load quik` brought back an old game and leaving the VOY13 holodeck could strand you. They now overwrite, and a save that can't be written says so in red in the console.

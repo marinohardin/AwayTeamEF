@@ -369,7 +369,10 @@ files into the folder above, and play from Gaming Mode. On the first run the gam
 and sets up the controller (left stick moves, right stick looks, triggers fire). You can change
 the bindings under Controls; the Linux launcher's **Set Steam Deck Controls** button (next to **Use
 Recommended**, which sets them too) puts them back. Either key binding button keeps the controller's.
-In menus the trackpad moves the cursor and a tap or drag on the touchscreen puts it under your finger.
+In menus either stick (and the right trackpad, which Steam's default layout makes a stick) moves the
+cursor, A clicks and B goes back; a tap on the touchscreen clicks where you touch. Press Steam+X for
+the on-screen keyboard when you need to type. For aim that follows your finger exactly, set the right
+trackpad to **As Mouse** in the game's Steam controller layout (the controller icon on its Steam page).
 The launcher's **Controller look** slider sets how fast the right stick turns, in single player and
 Holomatch (single player's Controls menu has it too, as Gamepad look).
 
