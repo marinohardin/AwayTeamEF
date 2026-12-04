@@ -299,6 +299,8 @@ typedef struct {
 	snapshot_t	activeSnapshots[2];
 
 	float		frameInterpolation;	// (float)( cg.time - cg.frame->serverTime ) / (cg.nextFrame->serverTime - cg.frame->serverTime)
+	float		leanOfs;			// the player's lean for this frame's view: ps.leanofs blended between the two
+									// snapshots, like the origin (CG_PredictPlayerState); the game moves it per 50 ms tick
 
 	qboolean	thisFrameTeleport;
 	qboolean	nextFrameTeleport;

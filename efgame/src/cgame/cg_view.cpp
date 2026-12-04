@@ -507,14 +507,14 @@ static void CG_OffsetFirstPersonView( void ) {
 	// add step offset
 	CG_StepOffset();
 
-	if(cg.snap->ps.leanofs != 0)
+	if(cg.leanOfs != 0.0f)
 	{
 		vec3_t	right;
 		//add leaning offset
 		//FIXME: when crouching, this bounces up and down?!
-		cg.refdefViewAngles[2] += (float)cg.snap->ps.leanofs/2;
+		cg.refdefViewAngles[2] += cg.leanOfs/2;
 		AngleVectors(cg.refdefViewAngles, NULL, right, NULL);
-		VectorMA(cg.refdef.vieworg, (float)cg.snap->ps.leanofs, right, cg.refdef.vieworg);
+		VectorMA(cg.refdef.vieworg, cg.leanOfs, right, cg.refdef.vieworg);
 	}
 
 	// pivot the eye based on a neck length

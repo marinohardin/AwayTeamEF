@@ -213,6 +213,10 @@ void CG_InterpolatePlayerState( qboolean grabAngles ) {
 	}
 
 	f = (float)( cg.time - prev->serverTime ) / ( next->serverTime - prev->serverTime );
+
+	// the lean, too: the game steps leanofs once a tick, so drawn straight from the snapshot it
+	// moved at 20 Hz while everything else in the view moved every frame (issue #24)
+	cg.leanOfs = prev->ps.leanofs + f * ( next->ps.leanofs - prev->ps.leanofs );
 	
 	i = next->ps.bobCycle;
 	if ( i < prev->ps.bobCycle ) {
@@ -423,6 +427,8 @@ void CG_PredictPlayerState( void ) {
 	playerState_t	oldPlayerState;
 
 	cg.hyperspace = qfalse;	// will be set if touching a trigger_teleport
+	// the snapshot's lean, unless CG_InterpolatePlayerState blends it
+	cg.leanOfs = cg.snap->ps.leanofs;
 
 	// if this is the first frame we must guarantee
 	// predicted_player_state is valid even if there is some
