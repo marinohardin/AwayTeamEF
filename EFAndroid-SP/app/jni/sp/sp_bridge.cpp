@@ -3007,6 +3007,25 @@ static int SP_CoopHolding( int stereo ){
 // smooth per-frame structure (RunFrame every frame -> smooth view) while running at CORRECT speed
 // (the prior code added a fixed 50ms/frame -> 3x at 60fps; a 20Hz accumulator was correct-speed but
 // choppy/laggy). The delta is clamped so a hitch/pause can't teleport the simulation.
+// The player's look (headModel/torsoModel/legsModel) changed during play: a script's disguise
+// (Q3_SetPlayerTeam queues the cvars) or its removal. Retail's engine sent the changed userinfo to
+// the game (ClientUserinfoChanged), so the new models showed at once; the port only read them at
+// the next level start or load, so the Infiltration disguise appeared late and its removal never
+// showed until a reload (issue #26).
+static void SP_CheckPlayerLook( void ){
+    static cvar_t *look[3];
+    static int     seen[3] = { -1, -1, -1 };
+    static const char *const names[3] = { "headModel", "torsoModel", "legsModel" };
+    int i, changed = 0;
+    if( !ge || !g_spActive ) return;
+    for( i = 0; i < 3; i++ ){
+        if( !look[i] ) look[i] = Cvar_Get( names[i], "", 0 );
+        if( look[i]->modificationCount != seen[i] ){ seen[i] = look[i]->modificationCount; changed = 1; }
+    }
+    gentity_t *p0 = SP_GEntity(0);
+    if( changed && p0 && p0->client ) ge->ClientUserinfoChanged( 0 );
+}
+
 extern "C" void SP_DrawFrame(int serverTime, int stereo){
     (void)serverTime;
     static int fc=0; if(fc<3){ blog("SP_DrawFrame #%d stereo=%d levelTime=%d numEnt=%d\n", fc, stereo, g_levelTime, g_snap.numEntities); } fc++;
@@ -3131,6 +3150,7 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
 #ifdef EF_COOP
     int coopSkipFrames = 0;
 #endif
+    SP_CheckPlayerLook();
     while( g_simResidual >= SP_SV_FRAMEMSEC ) {
         g_simResidual -= SP_SV_FRAMEMSEC;
         g_levelTime   += SP_SV_FRAMEMSEC;
