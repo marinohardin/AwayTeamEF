@@ -929,7 +929,7 @@ FS_Rename
 
 ===========
 */
-void FS_Rename( const char *from, const char *to ) {
+qboolean FS_Rename( const char *from, const char *to ) {
 	char			*from_ospath, *to_ospath;
 
 	if ( !fs_searchpaths ) {
@@ -952,7 +952,11 @@ void FS_Rename( const char *from, const char *to ) {
 
 	FS_CheckFilenameIsMutable( to_ospath, __func__ );
 
-	rename(from_ospath, to_ospath);
+	if ( !Sys_Rename( from_ospath, to_ospath ) ) {
+		Com_Printf( S_COLOR_RED "FS_Rename: couldn't move %s to %s\n", from_ospath, to_ospath );
+		return qfalse;
+	}
+	return qtrue;
 }
 
 /*

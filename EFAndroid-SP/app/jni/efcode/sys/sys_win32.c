@@ -600,6 +600,28 @@ void Sys_Remove( const char *ospath )
 
 /*
 ==============
+Sys_Rename
+
+rename() on Windows fails when the target exists, so a save written over an older one
+never replaced it (issue #25): MoveFileEx with MOVEFILE_REPLACE_EXISTING does
+==============
+*/
+qboolean Sys_Rename( const char *from, const char *to )
+{
+#ifdef UNICODE
+	WCHAR wfrom[MAX_OSPATH], wto[MAX_OSPATH];
+
+	if ( !Sys_UTF8ToWide( wfrom, from, ARRAY_LEN( wfrom ) ) || !Sys_UTF8ToWide( wto, to, ARRAY_LEN( wto ) ) ) {
+		return qfalse;
+	}
+	return MoveFileExW( wfrom, wto, MOVEFILE_REPLACE_EXISTING ) ? qtrue : qfalse;
+#else
+	return MoveFileExA( from, to, MOVEFILE_REPLACE_EXISTING ) ? qtrue : qfalse;
+#endif
+}
+
+/*
+==============
 Sys_Mkdir
 ==============
 */

@@ -73,7 +73,7 @@ extern "C" {
     int   FS_Seek( fileHandle_t f, long offset, int origin );
     int   FS_FOpenFileWrite( const char *qpath );
     int   FS_FOpenFileRead( const char *qpath, fileHandle_t *file, qboolean uniqueFILE );
-    void  FS_Rename( const char *from, const char *to );
+    qboolean FS_Rename( const char *from, const char *to );
     cvar_t *Cvar_Get( const char *name, const char *value, int flags );
     void  Cvar_Set( const char *name, const char *value );
     int   Cvar_Flags( const char *name );   // engine flags, or CVAR_NONEXISTENT if unregistered
@@ -2150,10 +2150,14 @@ static void SP_SaveGameInternal(const char* name, qboolean bEAUTO){
         const char* desc = g_spSaveComment[0] ? g_spSaveComment : g_curMap;
         // Autosaves funnel through SP_SaveGame("auto") (level-entry, target_autosave's `save auto*`,
         // and forward-transition autosave). Label them so the Load menu reads "Autosave - <map>"
-        // instead of a bare mapname; ignore any stale user comment for the auto slot.
+        // instead of a bare mapname; ignore any stale user comment for the auto slot. The quicksave
+        // (`save quik*`, the Instant Save key) reads "Quicksave - <map>" the same way.
         char autobuf[64];
         if( !strcmp(name, "auto") ){          // name is the literal lowercase "auto" for every autosave path
             snprintf(autobuf, sizeof(autobuf), "Autosave - %s", g_curMap);
+            desc = autobuf;
+        } else if( !strcmp(name, "quik") ){
+            snprintf(autobuf, sizeof(autobuf), "Quicksave - %s", g_curMap);
             desc = autobuf;
         }
         int i; for(i=0;i<63 && desc[i];i++) comm[i]=desc[i];
@@ -2226,12 +2230,27 @@ static void SP_SaveGameInternal(const char* name, qboolean bEAUTO){
     ge->WriteLevel(bEAUTO);                     // eFULL(qfalse): gclient + full entity table; eAUTO(qtrue): entity 0 + objectives/ICARUS only
     SG_Close();
     char to[96]; snprintf(to,sizeof(to),"saves/%s.sav", name);
-    FS_Rename("saves/current.sav", to);
+    // The Save menu's description is for the save it issued (ui_game.cpp stores it, then appends
+    // `save <name>`): drop it now, so later quicksaves and the game's own saves (exitholodeck,
+    // virtual) don't carry it. The autosave never reads it and may run before the menu's save.
+    const qboolean internalSave = ( !strcmp( name, "auto" ) || !strcmp( name, "exitholodeck" ) || !strcmp( name, "virtual" ) ) ? qtrue : qfalse;
+    if( strcmp( name, "auto" ) ) g_spSaveComment[0] = 0;
+    // Issue #25: Windows' rename() never replaced an existing save, and this said "wrote" anyway.
+    // FS_Rename now replaces it everywhere and reports a failure; then the old save stays, the new
+    // one is left in current.sav, and the co-op side file isn't written to disagree with the .sav.
+    if( !FS_Rename("saves/current.sav", to) ){
+        SP_ComPrintf()( S_COLOR_RED "Couldn't save the game to %s\n", to );
+        return;
+    }
     binfo("save: wrote %s (map %s, t=%d, %s)\n", to, g_curMap, tnow, bEAUTO ? "eAUTO" : "eFULL");
 #ifdef EF_COOP
     if( g_coopRep ) SP_CoopWriteSideFile( name );
 #endif
     if( !strcmp( name, "auto" ) ) g_respawnSave[0] = 0;   // the death reload goes back to this autosave
+    // A save the player asked for (a menu save, `save`, the Instant Save key) says so on screen, to
+    // this copy only (client 0: a co-op host's own screen, never sent to the guest). The game's own
+    // saves (autosave checkpoints, the holodeck's) stay quiet.
+    if( !internalSave ) I_SendServerCmd( 0, "cp \"Game Saved\"" );
 }
 
 // Public save entry (the `save` console command, deferred-autosave writer, quick-save): always eFULL, exactly

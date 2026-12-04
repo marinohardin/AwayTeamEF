@@ -816,7 +816,7 @@ qboolean FS_InvalidGameDir(const char *gamedir);
 qboolean FS_idPak(char *pak, char *base, int numPaks);
 qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring );
 
-void FS_Rename( const char *from, const char *to );
+qboolean FS_Rename( const char *from, const char *to );	// qfalse when the move failed (the old file stays)
 
 void FS_Remove( const char *osPath );
 void FS_HomeRemove( const char *homePath );
@@ -1228,6 +1228,8 @@ void		Sys_ShowIP(void);
 
 FILE	*Sys_FOpen( const char *ospath, const char *mode );
 void	Sys_Remove( const char *ospath );
+// moves ospath from onto to, replacing to when it exists (Windows' rename() refuses that); qfalse on failure
+qboolean	Sys_Rename( const char *from, const char *to );
 qboolean Sys_Mkdir( const char *path );
 FILE	*Sys_Mkfifo( const char *ospath );
 char	*Sys_Cwd( void );
