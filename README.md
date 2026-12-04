@@ -68,7 +68,7 @@ Windows and Linux need a graphics driver with Vulkan 1.1. The Windows build isn'
 if Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 
 There's also an experimental alpha for **Meta Quest 2** (VR) on the same page: see the
-[Quest install guide](https://github.com/marinohardin/AwayTeamEF/blob/feature/quest-vr/docs/vr/INSTALL-QUEST.md).
+[Quest install guide](https://github.com/marinohardin/AwayTeamEF/blob/main/docs/vr/INSTALL-QUEST.md).
 
 **3. Open it and choose your game files.** The launcher looks for them, or click **Choose…**
 and pick the folder with `BaseEF` in it (or GOG's setup `.exe`, or the CD's `.iso`). Then pick **Single Player**,
