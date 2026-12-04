@@ -265,6 +265,151 @@ static void TestAlerts( void )
 	CHECK_STR( m, "You're up to date." );
 }
 
+/* the download Update Now takes: URL, size and GitHub's SHA-256 of the chosen asset */
+static void TestAsset( void )
+{
+	static const char *j =
+		"[{\"tag_name\": \"" TAG "1.6.0\", \"draft\": false, \"prerelease\": false, \"html_url\": \"H\",\n"
+		"  \"assets\": [{\"name\": \"EliteForce-Marino-1.6.0" OTHER "\", \"size\": 5, \"browser_download_url\": \"https://o\"},\n"
+		"             {\"name\": \"EliteForce-Marino-1.6.0" MINE "\", \"size\": 61234567, \"uploader\": {\"id\": 1},\n"
+		"              \"digest\": \"sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD\",\n"
+		"              \"browser_download_url\": \"https://github.com/" LC_GITHUB_REPO "/releases/download/" TAG "1.6.0/EliteForce-Marino-1.6.0" MINE "\"}]},\n"
+		" {\"tag_name\": \"" TAG "1.5.0\", \"draft\": false, \"prerelease\": false,\n"
+		"  \"assets\": [{\"name\": \"EliteForce-Marino-1.5.0" MINE "\", \"size\": 7, \"digest\": \"md5:x\"}]}]";
+	char v[64], u[512], a[256], hex[65];
+	lc_update_asset info;
+	lc_update_result r;
+	long long size = 0;
+	FILE *f;
+
+	CHECK( lc_update_parse_asset( j, strlen( j ), prefixes, suffixes, LC_GITHUB_REPO, v, sizeof( v ), u, sizeof( u ),
+		a, sizeof( a ), &info ) == 1 );
+	CHECK_STR( v, "1.6.0" );
+	CHECK_STR( info.name, "EliteForce-Marino-1.6.0" MINE );
+	CHECK_STR( info.url, "https://github.com/" LC_GITHUB_REPO "/releases/download/" TAG "1.6.0/EliteForce-Marino-1.6.0" MINE );
+	CHECK_STR( info.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" );
+	CHECK( info.size == 61234567 );
+
+	/* SHA-256 of "abc" (FIPS 180-2's example), and of an empty file */
+	f = fopen( "sha-test.bin", "wb" );
+	CHECK( f != NULL );
+	if ( f ) {
+		fputs( "abc", f );
+		fclose( f );
+	}
+	CHECK( lc_sha256_file( "sha-test.bin", hex, &size ) == 1 );
+	CHECK_STR( hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" );
+	CHECK( size == 3 );
+	f = fopen( "sha-test.bin", "wb" );
+	if ( f )
+		fclose( f );
+	CHECK( lc_sha256_file( "sha-test.bin", hex, &size ) == 1 );
+	CHECK_STR( hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" );
+	remove( "sha-test.bin" );
+
+	/* only an AppImage from this repo's release downloads can be installed */
+	memset( &r, 0, sizeof( r ) );
+	r.ok = 1;
+	strcpy( r.version, "1.6.0" );
+	r.asset = info;
+	CHECK( lc_update_can_install( &r ) == ( strstr( MINE, "AppImage" ) != NULL ) );
+	strcpy( r.asset.url, "https://example.com/releases/download/x" MINE );
+	CHECK( lc_update_can_install( &r ) == 0 );
+	r.asset = info;
+	r.asset.size = -1;
+	CHECK( lc_update_can_install( &r ) == 0 );
+}
+
+#if defined( __linux__ )
+#include <unistd.h>
+/* Update Now end to end with a local "release": installs over the AppImage, refuses a bad checksum */
+static void WriteFakeAppImage( const char *path, const char *tail )
+{
+	static const unsigned char head[16] = { 0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 'A', 'I', 2, 0, 0, 0, 0, 0 };
+	FILE *f = fopen( path, "wb" );
+	if ( f ) {
+		fwrite( head, 1, sizeof( head ), f );
+		fputs( tail, f );
+		fclose( f );
+	}
+}
+
+static char *Slurp( const char *path )
+{
+	static char buf[256];
+	size_t n;
+	FILE *f = fopen( path, "rb" );
+	buf[0] = 0;
+	if ( f ) {
+		n = fread( buf, 1, sizeof( buf ) - 1, f );
+		buf[n] = 0;
+		fclose( f );
+	}
+	return buf + 16;
+}
+
+static int Progress( void *user, long long got, long long total )
+{
+	(void)got;
+	(void)total;
+	++*(int *)user;
+	return 0;
+}
+
+static void TestInstall( void )
+{
+	char cwd[512], target[600], fresh[600], got[600], err[256];
+	lc_update_result r;
+	int calls = 0;
+
+	CHECK( getcwd( cwd, sizeof( cwd ) ) != NULL );
+	snprintf( target, sizeof( target ), "%s/Old-x86_64.AppImage", cwd );
+	snprintf( fresh, sizeof( fresh ), "%s/EliteForce-Marino-9.9.9-x86_64.AppImage", cwd );
+	WriteFakeAppImage( target, "old" );
+	WriteFakeAppImage( fresh, "new release" );
+	setenv( "APPIMAGE", target, 1 );
+	setenv( "VOYAGERSP_TEST_UPDATE", "9.9.9", 1 );
+	setenv( "VOYAGERSP_TEST_UPDATE_ASSET", fresh, 1 );
+	CHECK( lc_update_self_target( got, sizeof( got ) ) == 1 );
+	CHECK_STR( got, target );
+
+	/* a checksum that doesn't match leaves the old one */
+	setenv( "VOYAGERSP_TEST_UPDATE_BADSUM", "1", 1 );
+	lc_update_fetch( "1.5.2", &r );
+	CHECK( lc_update_can_install( &r ) == 1 );
+	CHECK( lc_update_install( &r, target, NULL, NULL, err, sizeof( err ) ) == 0 );
+	CHECK( strstr( err, "Nothing was changed" ) != NULL );
+	CHECK_STR( Slurp( target ), "old" );
+	CHECK( access( "Old-x86_64.AppImage.part", F_OK ) != 0 );
+	unsetenv( "VOYAGERSP_TEST_UPDATE_BADSUM" );
+
+	/* a good one replaces it, executable */
+	lc_update_fetch( "1.5.2", &r );
+	CHECK( lc_update_install( &r, target, Progress, &calls, err, sizeof( err ) ) == 1 );
+	CHECK_STR( Slurp( target ), "new release" );
+	CHECK( access( target, X_OK ) == 0 );
+	CHECK( calls > 0 );
+
+	/* not an AppImage: refused */
+	{
+		FILE *f = fopen( fresh, "wb" );
+		if ( f ) {
+			fputs( "<html>not found</html>", f );
+			fclose( f );
+		}
+	}
+	lc_update_fetch( "1.5.2", &r );
+	CHECK( lc_update_install( &r, target, NULL, NULL, err, sizeof( err ) ) == 0 );
+	CHECK( strstr( err, "isn't an AppImage" ) != NULL );
+	CHECK_STR( Slurp( target ), "new release" );
+	remove( target );
+	remove( fresh );
+	unsetenv( "APPIMAGE" );
+	unsetenv( "VOYAGERSP_TEST_UPDATE" );
+	unsetenv( "VOYAGERSP_TEST_UPDATE_ASSET" );
+}
+#endif
+
 int main( void )
 {
 	TestCompare( );
@@ -273,5 +418,9 @@ int main( void )
 	TestDue( );
 	TestState( );
 	TestAlerts( );
+	TestAsset( );
+#if defined( __linux__ )
+	TestInstall( );
+#endif
 	return TEST_DONE( );
 }

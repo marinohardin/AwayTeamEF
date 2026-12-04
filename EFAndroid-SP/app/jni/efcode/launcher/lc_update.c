@@ -224,6 +224,8 @@ static int Skip( json *j, int depth )
 
 typedef struct {
 	char tag[128], url[512], asset[256];
+	char assetUrl[512], assetDigest[80];
+	long long assetSize;
 	int draft, prerelease, haveTag;
 	int assetRank;			/* index in the suffix list of asset; -1 none */
 } release;
@@ -259,6 +261,10 @@ static int Assets( json *j, release *r, const char *const *suffixes )
 		if ( *j->p == '{' ) {
 			j->p++;
 			Ws( j );
+			char name[256] = "", dl[512] = "", digest[80] = "";
+			long long size = -1;
+			int rank;
+
 			if ( j->p < j->end && *j->p == '}' )
 				j->p++;
 			else for ( ;; ) {
@@ -273,16 +279,22 @@ static int Assets( json *j, release *r, const char *const *suffixes )
 				j->p++;
 				Ws( j );
 				if ( !strcmp( key, "name" ) && j->p < j->end && *j->p == '"' ) {
-					char name[256];
-					int rank;
-
 					if ( !Str( j, name, sizeof( name ) ) )
 						return 0;
-					rank = SuffixRank( name, suffixes );
-					if ( rank >= 0 && ( r->assetRank < 0 || rank < r->assetRank ) ) {
-						r->assetRank = rank;
-						lc_strlcpy( r->asset, name, sizeof( r->asset ) );
-					}
+				} else if ( !strcmp( key, "browser_download_url" ) && j->p < j->end && *j->p == '"' ) {
+					if ( !Str( j, dl, sizeof( dl ) ) )
+						return 0;
+				} else if ( !strcmp( key, "digest" ) && j->p < j->end && *j->p == '"' ) {
+					if ( !Str( j, digest, sizeof( digest ) ) )
+						return 0;
+				} else if ( !strcmp( key, "size" ) && j->p < j->end && *j->p >= '0' && *j->p <= '9' ) {
+					char num[24];
+					size_t k = 0;
+
+					while ( j->p < j->end && *j->p >= '0' && *j->p <= '9' && k + 1 < sizeof( num ) )
+						num[k++] = *j->p++;
+					num[k] = 0;
+					size = strtoll( num, NULL, 10 );
 				} else if ( !Skip( j, 2 ) )
 					return 0;
 				Ws( j );
@@ -297,6 +309,14 @@ static int Assets( json *j, release *r, const char *const *suffixes )
 					break;
 				}
 				return 0;
+			}
+			rank = name[0] ? SuffixRank( name, suffixes ) : -1;
+			if ( rank >= 0 && ( r->assetRank < 0 || rank < r->assetRank ) ) {
+				r->assetRank = rank;
+				lc_strlcpy( r->asset, name, sizeof( r->asset ) );
+				lc_strlcpy( r->assetUrl, dl, sizeof( r->assetUrl ) );
+				lc_strlcpy( r->assetDigest, digest, sizeof( r->assetDigest ) );
+				r->assetSize = size;
 			}
 		} else if ( !Skip( j, 2 ) )
 			return 0;
@@ -393,8 +413,38 @@ int lc_update_parse( const char *text, size_t len, const char *const *tagPrefixe
 	const char *const *assetSuffixes, const char *repo,
 	char *version, size_t vSize, char *url, size_t uSize, char *asset, size_t aSize )
 {
+	return lc_update_parse_asset( text, len, tagPrefixes, assetSuffixes, repo, version, vSize,
+		url, uSize, asset, aSize, NULL );
+}
+
+/* "sha256:<64 hex>" -> the lowercase hex, or "" */
+static void Sha256FromDigest( const char *digest, char *out, size_t size )
+{
+	size_t i;
+
+	if ( size )
+		out[0] = 0;
+	if ( size < 65 || lc_strnicmp( digest, "sha256:", 7 ) || strlen( digest + 7 ) != 64 )
+		return;
+	for ( i = 0; i < 64; i++ ) {
+		int ch = tolower( (unsigned char)digest[7 + i] );
+
+		if ( !isxdigit( ch ) ) {
+			out[0] = 0;
+			return;
+		}
+		out[i] = (char)ch;
+	}
+	out[64] = 0;
+}
+
+int lc_update_parse_asset( const char *text, size_t len, const char *const *tagPrefixes,
+	const char *const *assetSuffixes, const char *repo,
+	char *version, size_t vSize, char *url, size_t uSize, char *asset, size_t aSize, lc_update_asset *info )
+{
 	json j;
 	char best[128] = "", bestUrl[512] = "", bestAsset[256] = "", releases[256];
+	release bestRel;
 	int found = 0;
 
 	j.p = text;
@@ -406,6 +456,9 @@ int lc_update_parse( const char *text, size_t len, const char *const *tagPrefixe
 		lc_strlcpy( url, releases, uSize );
 	if ( asset && aSize )
 		asset[0] = 0;
+	if ( info )
+		memset( info, 0, sizeof( *info ) );
+	memset( &bestRel, 0, sizeof( bestRel ) );
 	Ws( &j );
 	if ( j.p >= j.end || *j.p != '[' )
 		return -1;
@@ -431,6 +484,7 @@ int lc_update_parse( const char *text, size_t len, const char *const *tagPrefixe
 					lc_strlcpy( best, v, sizeof( best ) );
 					lc_strlcpy( bestUrl, r.url[0] ? r.url : releases, sizeof( bestUrl ) );
 					lc_strlcpy( bestAsset, r.asset, sizeof( bestAsset ) );
+					bestRel = r;
 					found = 1;
 				}
 			}
@@ -455,6 +509,12 @@ int lc_update_parse( const char *text, size_t len, const char *const *tagPrefixe
 		lc_strlcpy( url, bestUrl, uSize );
 	if ( asset && aSize )
 		lc_strlcpy( asset, bestAsset, aSize );
+	if ( info ) {
+		lc_strlcpy( info->name, bestRel.asset, sizeof( info->name ) );
+		lc_strlcpy( info->url, bestRel.assetUrl, sizeof( info->url ) );
+		Sha256FromDigest( bestRel.assetDigest, info->sha256, sizeof( info->sha256 ) );
+		info->size = bestRel.assetSize;
+	}
 	return 1;
 }
 
@@ -476,6 +536,29 @@ static void Fail( lc_update_result *out, const char *problem )
 	lc_log( "Updates: couldn't check (%s)", out->problem );
 }
 
+int lc_sha256_file( const char *path, char hex[65], long long *size );
+
+/* VOYAGERSP_TEST_UPDATE_ASSET=<local file>: the test release's download is that file */
+static void TestAsset( lc_update_result *out )
+{
+	const char *path = lc_env( "VOYAGERSP_TEST_UPDATE_ASSET" );
+	const char *base;
+
+	out->asset.size = -1;
+	if ( !path )
+		return;
+	base = strrchr( path, '/' );
+	lc_strlcpy( out->asset.name, base ? base + 1 : path, sizeof( out->asset.name ) );
+	if ( lc_env( "VOYAGERSP_TEST_UPDATE_ASSET_URL" ) )		/* the same file served over HTTP */
+		lc_strlcpy( out->asset.url, lc_env( "VOYAGERSP_TEST_UPDATE_ASSET_URL" ), sizeof( out->asset.url ) );
+	else
+		lc_snprintf( out->asset.url, sizeof( out->asset.url ), "file://%s", path );
+	if ( !lc_sha256_file( path, out->asset.sha256, &out->asset.size ) )
+		out->asset.size = -1;
+	if ( lc_env( "VOYAGERSP_TEST_UPDATE_BADSUM" ) )
+		out->asset.sha256[0] = out->asset.sha256[0] == '0' ? '1' : '0';
+}
+
 void lc_update_fetch( const char *appVersion, lc_update_result *out )
 {
 	const char *test = lc_env( "VOYAGERSP_TEST_UPDATE" );
@@ -494,6 +577,7 @@ void lc_update_fetch( const char *appVersion, lc_update_result *out )
 			lc_strlcpy( out->version, test, sizeof( out->version ) );
 			lc_snprintf( out->url, sizeof( out->url ), "https://github.com/%s/releases/tag/%s%s",
 				LC_GITHUB_REPO, LC_UPDATE_TAG_PREFIX, test );
+			TestAsset( out );
 		}
 		return;
 	}
@@ -517,8 +601,8 @@ void lc_update_fetch( const char *appVersion, lc_update_result *out )
 		static const char *const prefixes[] = { LC_UPDATE_TAG_PREFIX, LC_UPDATE_LEGACY_TAG_PREFIX, NULL };
 		static const char *const suffixes[] = { LC_UPDATE_ASSET_SUFFIXES, NULL };
 		char version[64], asset[256];
-		int n = lc_update_parse( body ? body : "", len, prefixes, suffixes, LC_GITHUB_REPO,
-			version, sizeof( version ), out->url, sizeof( out->url ), asset, sizeof( asset ) );
+		int n = lc_update_parse_asset( body ? body : "", len, prefixes, suffixes, LC_GITHUB_REPO,
+			version, sizeof( version ), out->url, sizeof( out->url ), asset, sizeof( asset ), &out->asset );
 
 		if ( n < 0 )
 			Fail( out, "GitHub's answer wasn't a list of releases" );
@@ -598,4 +682,263 @@ void lc_update_alert_texts( const lc_update_result *r, const char *appVersion,
 		lc_strlcpy( message, "You're up to date.", mSize );
 		lc_snprintf( info, iSize, "Elite Force for " LC_PLATFORM_NAME " %s is the newest version.", appVersion ? appVersion : "" );
 	}
+}
+
+/* ===================================================================== */
+/* Update Now (Linux AppImage): download, check, replace                 */
+
+typedef struct {
+	unsigned int h[8];
+	unsigned char buf[64];
+	unsigned long long len;
+	size_t n;
+} sha256_t;
+
+static const unsigned int K256[64] = {
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2 };
+
+#define ROR32( x, n ) ( ( (x) >> (n) ) | ( (x) << ( 32 - (n) ) ) )
+
+static void Sha256Block( sha256_t *s, const unsigned char *p )
+{
+	unsigned int w[64], a, b, c, d, e, f, g, h, t1, t2;
+	int i;
+
+	for ( i = 0; i < 16; i++ )
+		w[i] = (unsigned int)p[i * 4] << 24 | (unsigned int)p[i * 4 + 1] << 16 | (unsigned int)p[i * 4 + 2] << 8 | p[i * 4 + 3];
+	for ( ; i < 64; i++ ) {
+		unsigned int s0 = ROR32( w[i - 15], 7 ) ^ ROR32( w[i - 15], 18 ) ^ ( w[i - 15] >> 3 );
+		unsigned int s1 = ROR32( w[i - 2], 17 ) ^ ROR32( w[i - 2], 19 ) ^ ( w[i - 2] >> 10 );
+		w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+	}
+	a = s->h[0]; b = s->h[1]; c = s->h[2]; d = s->h[3];
+	e = s->h[4]; f = s->h[5]; g = s->h[6]; h = s->h[7];
+	for ( i = 0; i < 64; i++ ) {
+		t1 = h + ( ROR32( e, 6 ) ^ ROR32( e, 11 ) ^ ROR32( e, 25 ) ) + ( ( e & f ) ^ ( ~e & g ) ) + K256[i] + w[i];
+		t2 = ( ROR32( a, 2 ) ^ ROR32( a, 13 ) ^ ROR32( a, 22 ) ) + ( ( a & b ) ^ ( a & c ) ^ ( b & c ) );
+		h = g; g = f; f = e; e = d + t1;
+		d = c; c = b; b = a; a = t1 + t2;
+	}
+	s->h[0] += a; s->h[1] += b; s->h[2] += c; s->h[3] += d;
+	s->h[4] += e; s->h[5] += f; s->h[6] += g; s->h[7] += h;
+}
+
+static void Sha256Init( sha256_t *s )
+{
+	static const unsigned int h0[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+		0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+	memcpy( s->h, h0, sizeof( h0 ) );
+	s->len = 0;
+	s->n = 0;
+}
+
+static void Sha256Update( sha256_t *s, const unsigned char *p, size_t n )
+{
+	s->len += n;
+	while ( n ) {
+		size_t k = 64 - s->n;
+
+		if ( k > n )
+			k = n;
+		memcpy( s->buf + s->n, p, k );
+		s->n += k;
+		p += k;
+		n -= k;
+		if ( s->n == 64 ) {
+			Sha256Block( s, s->buf );
+			s->n = 0;
+		}
+	}
+}
+
+static void Sha256Hex( sha256_t *s, char hex[65] )
+{
+	static const char digits[] = "0123456789abcdef";
+	unsigned long long bits = s->len * 8;
+	unsigned char pad = 0x80, len[8];
+	int i;
+
+	Sha256Update( s, &pad, 1 );
+	pad = 0;
+	while ( s->n != 56 )
+		Sha256Update( s, &pad, 1 );
+	for ( i = 0; i < 8; i++ )
+		len[i] = (unsigned char)( bits >> ( 56 - 8 * i ) );
+	Sha256Update( s, len, 8 );
+	for ( i = 0; i < 32; i++ ) {
+		unsigned char byte = (unsigned char)( s->h[i / 4] >> ( 24 - 8 * ( i % 4 ) ) );
+
+		hex[i * 2] = digits[byte >> 4];
+		hex[i * 2 + 1] = digits[byte & 15];
+	}
+	hex[64] = 0;
+}
+
+int lc_sha256_file( const char *path, char hex[65], long long *size )
+{
+	unsigned char buf[65536];
+	sha256_t s;
+	size_t n;
+	FILE *f = lc_fopen( path, "rb" );
+
+	hex[0] = 0;
+	if ( size )
+		*size = 0;
+	if ( !f )
+		return 0;
+	Sha256Init( &s );
+	while ( ( n = fread( buf, 1, sizeof( buf ), f ) ) > 0 ) {
+		Sha256Update( &s, buf, n );
+		if ( size )
+			*size += (long long)n;
+	}
+	if ( ferror( f ) ) {
+		fclose( f );
+		return 0;
+	}
+	fclose( f );
+	Sha256Hex( &s, hex );
+	return 1;
+}
+
+#ifdef EF_APP_VERSION
+#define LC_UA_VERSION EF_APP_VERSION
+#else
+#define LC_UA_VERSION ""
+#endif
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#include <errno.h>
+#endif
+
+int lc_update_self_target( char *path, size_t size )
+{
+#if defined( _WIN32 ) || defined( __APPLE__ )
+	(void)path;
+	(void)size;
+	return 0;
+#else
+	const char *a = lc_env( "APPIMAGE" );
+	char dir[LC_MAX_PATH], *slash;
+	struct stat st;
+
+	if ( size )
+		path[0] = 0;
+	if ( !a || a[0] != '/' || strlen( a ) + 8 >= size || stat( a, &st ) != 0 || !S_ISREG( st.st_mode ) )
+		return 0;
+	lc_strlcpy( dir, a, sizeof( dir ) );
+	slash = strrchr( dir, '/' );
+	if ( !slash )
+		return 0;
+	if ( slash == dir )
+		slash[1] = 0;
+	else
+		*slash = 0;
+	if ( access( dir, W_OK ) != 0 || access( a, W_OK ) != 0 )
+		return 0;
+	lc_strlcpy( path, a, size );
+	return 1;
+#endif
+}
+
+int lc_update_can_install( const lc_update_result *r )
+{
+	char prefix[256];
+	size_t n;
+
+	if ( !r || !r->ok || !r->version[0] || !r->asset.url[0] || r->asset.size <= 0 )
+		return 0;
+	n = strlen( r->asset.name );
+	if ( n < 9 || lc_stricmp( r->asset.name + n - 9, ".AppImage" ) )
+		return 0;
+	if ( lc_test_env( "VOYAGERSP_TEST_UPDATE_ASSET" ) && ( !strncmp( r->asset.url, "file://", 7 )
+		|| !strncmp( r->asset.url, "http://127.0.0.1:", 17 ) ) )
+		return 1;
+	lc_snprintf( prefix, sizeof( prefix ), "https://github.com/%s/releases/download/", LC_GITHUB_REPO );
+	return !strncmp( r->asset.url, prefix, strlen( prefix ) );
+}
+
+int lc_update_install( const lc_update_result *r, const char *target,
+	lc_http_progress_fn progress, void *user, char *err, size_t errSize )
+{
+#if defined( _WIN32 ) || defined( __APPLE__ )
+	(void)r;
+	(void)target;
+	(void)progress;
+	(void)user;
+	lc_snprintf( err, errSize, "Updating in place works for the Linux AppImage only" );
+	return 0;
+#else
+	char part[LC_MAX_PATH], hex[65], ua[128], e[256] = "";
+	const char *headers[2];
+	unsigned char head[11];
+	long long got = 0;
+	long status = 0;
+	struct stat st;
+	FILE *f;
+	int rc;
+
+	if ( !lc_update_can_install( r ) ) {
+		lc_snprintf( err, errSize, "This release has no AppImage to install" );
+		return 0;
+	}
+	lc_snprintf( part, sizeof( part ), "%s.part", target );
+	remove( part );
+	lc_snprintf( ua, sizeof( ua ), "User-Agent: EliteForce-Marino/%s", LC_UA_VERSION );
+	headers[0] = ua;
+	headers[1] = NULL;
+	lc_log( "Updates: downloading %s to %s", r->asset.url, part );
+	rc = lc_http_download( r->asset.url, headers, part, 30, progress, user, &status, e, sizeof( e ) );
+	if ( rc == LC_HTTP_CANCELLED ) {
+		remove( part );
+		lc_log( "Updates: download cancelled" );
+		return -1;
+	}
+	if ( rc != LC_HTTP_OK ) {
+		remove( part );
+		lc_snprintf( err, errSize, "The download failed: %s", e[0] ? e : "unknown error" );
+		lc_log( "Updates: %s", err );
+		return 0;
+	}
+	if ( !lc_sha256_file( part, hex, &got ) || got != r->asset.size
+		|| ( r->asset.sha256[0] && strcmp( hex, r->asset.sha256 ) ) ) {
+		remove( part );
+		lc_snprintf( err, errSize, "The download didn't match the release (%lld of %lld bytes%s). Nothing was changed",
+			got, r->asset.size, r->asset.sha256[0] && got == r->asset.size ? ", checksum differs" : "" );
+		lc_log( "Updates: %s", err );
+		return 0;
+	}
+	/* an AppImage (type 2) is an ELF with "AI\2" at byte 8 */
+	f = lc_fopen( part, "rb" );
+	if ( !f || fread( head, 1, sizeof( head ), f ) != sizeof( head ) || memcmp( head, "\177ELF", 4 )
+		|| memcmp( head + 8, "AI\002", 3 ) ) {
+		if ( f )
+			fclose( f );
+		remove( part );
+		lc_snprintf( err, errSize, "The download isn't an AppImage. Nothing was changed" );
+		lc_log( "Updates: %s", err );
+		return 0;
+	}
+	fclose( f );
+	if ( stat( target, &st ) != 0 )
+		st.st_mode = 0755;
+	if ( chmod( part, ( st.st_mode & 07777 ) | 0755 ) != 0 || rename( part, target ) != 0 ) {
+		lc_snprintf( err, errSize, "Couldn't replace %s (%s). Nothing was changed", target, strerror( errno ) );
+		remove( part );
+		lc_log( "Updates: %s", err );
+		return 0;
+	}
+	lc_log( "Updates: installed %s (%s, %lld bytes, sha256 %s)", r->version, r->asset.name, got,
+		r->asset.sha256[0] ? "checked" : "not given" );
+	return 1;
+#endif
 }
