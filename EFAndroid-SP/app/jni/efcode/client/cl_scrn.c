@@ -22,6 +22,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // cl_scrn.c -- master for refresh, status bar, console, chat, notify, etc
 
 #include "client.h"
+#ifdef EF_VR
+#include "../vr/vr_hm.h"
+#include "../vr/vr_wheel.h"
+#endif
 #include "../../sp/sp_ui.h"   // EF1 SP native UI (libefui.so) drive hooks
 
 qboolean	scr_initialized;		// ready to draw
@@ -796,7 +800,7 @@ void CL_DrawTouchControls( void ) {
 
 	// touch controls stay available even with a gamepad connected — the two
 	// input methods coexist (user request; gamepad no longer hides touch UI)
-	if ( !tc_pillShader )
+	if ( !tc_pillShader || TC_HiddenByVR() )
 		return;
 
 	// Start the idle timer the first time the overlay is actually drawn in active gameplay (this call
@@ -946,9 +950,15 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 
 	// wide aspect ratio screens need to have the sides cleared
 	// unless they are displaying game renderings
-	if ( uiFullscreen || clc.state < CA_LOADING
+	if ( ( uiFullscreen || clc.state < CA_LOADING
 #ifdef USE_FLEXIBLE_DISPLAY
 	  || ( cl_flexibleDisplay->integer && ( clc.state != CA_ACTIVE || cl_viewmode->integer == 1 ) )
+#endif
+	  )
+#ifdef EF_VR
+	  // in VR the in-game 2D pass is the see-through HUD layer: the world is in the eyes, so
+	  // pillarbox bars would be opaque black slabs beside the HUD (vr_active: set by the renderer)
+	  && !( clc.state == CA_ACTIVE && !uiFullscreen && Cvar_VariableIntegerValue( "vr_active" ) )
 #endif
 	  ) {
 		if ( cls.screenXBias || cls.screenYBias ) {
@@ -1022,6 +1032,9 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 		case CA_ACTIVE:
 			// always supply STEREO_CENTER as vieworg offset is now done by the engine.
 			CL_CGameRendering(stereoFrame);
+#ifdef EF_VR
+			VR_Wheel_Draw();	// the VR weapon wheel over the HUD, while it's open
+#endif
 			// EF1 SP 1:1: an in-game cinematic (inGameCinematic / CIN_inGame) stays CA_ACTIVE
 			// and overlays the FMV on the live (paused) game — the retail engine
 			// never enters CA_CINEMATIC for it. The world was just drawn (frozen, since the
@@ -1118,6 +1131,40 @@ void SCR_UpdateScreen( void ) {
 		Com_Error( ERR_FATAL, "SCR_UpdateScreen: recursively called" );
 	}
 	recursive = 1;
+
+#ifdef EF_VR
+	{
+		// for the VR renderer: 1 = a menu, or a loading or connecting screen, is up (the world is
+		// frozen behind it), 2 = a cinematic plays (it goes on the cutscene screen). Read by the
+		// renderer at its next frame.
+		static cvar_t *vr_uiState;
+		int state = 0;
+
+		if ( !vr_uiState ) {
+			vr_uiState = Cvar_Get( "vr_uiState", "0", CVAR_ROM );
+		}
+		if ( ( Key_GetCatcher() & KEYCATCH_UI ) && ( uivm || SPUI_IsActive() ) ) {
+			state = 1;
+		} else if ( clc.state == CA_CINEMATIC || CL_InGameCinematicActive() ) {
+			state = 2;
+		} else if ( SP_IsLoading() || ( clc.state >= CA_CONNECTING && clc.state < CA_ACTIVE ) ) {
+			// a loading or connecting screen: on the menu's layer, a large panel that stays where it
+			// opened, not on the HUD's, which is small and moves with the head
+			state = 1;
+		}
+		if ( VR_HM_Active() ) {
+			// Holomatch H1: the live world behind menus, the theater screen when following a
+			// player or at the intermission (3 and 4)
+			const int hm = VR_HM_UiState( state == 1 );
+			if ( hm ) {
+				state = hm;
+			}
+		}
+		if ( state != vr_uiState->integer ) {
+			Cvar_Set( "vr_uiState", va( "%i", state ) );
+		}
+	}
+#endif
 
 	// If there is no VM, there are also no rendering commands issued. Stop the renderer in
 	// that case. EF1 SP: the native SP UI has NO uivm (uivm==NULL) but DOES render via SPUI_*,
