@@ -394,6 +394,31 @@ void CL_JoystickEvent( int axis, int value, int time ) {
 
 /*
 =================
+CL_JoystickLookCurve
+
+j_lookCurve shapes the look stick: the axis (-32767..32767 past the dead zone) is raised to
+that power, keeping its sign. 1 = linear (the original feel); 2 = small tilts turn slowly
+for aiming while a full tilt still turns at full speed.
+=================
+*/
+static float CL_JoystickLookCurve( int axis ) {
+	float n, c = j_lookCurve ? j_lookCurve->value : 1.0f;
+
+	if ( c <= 1.001f && c >= 0.999f )
+		return (float)axis;
+	if ( c < 0.5f )
+		c = 0.5f;
+	else if ( c > 4.0f )
+		c = 4.0f;
+	n = (float)abs( axis ) / 32767.0f;
+	if ( n > 1.0f )
+		n = 1.0f;
+	n = powf( n, c ) * 32767.0f;
+	return axis < 0 ? -n : n;
+}
+
+/*
+=================
 CL_JoystickMove
 =================
 */
@@ -405,10 +430,10 @@ void CL_JoystickMove( usercmd_t *cmd ) {
 	// (j_forward * 32767 >> 127), so scaling forward/side has no perceptible effect (run/no-run).
 	float lookScale = gp_lookSens ? gp_lookSens->value : 1.0f;
 
-	float yaw     = j_yaw->value     * cl.joystickAxis[j_yaw_axis->integer]     * lookScale;
+	float yaw     = j_yaw->value     * CL_JoystickLookCurve( cl.joystickAxis[j_yaw_axis->integer] )   * lookScale;
 	float right   = j_side->value    * cl.joystickAxis[j_side_axis->integer];
 	float forward = j_forward->value * cl.joystickAxis[j_forward_axis->integer];
-	float pitch   = j_pitch->value   * cl.joystickAxis[j_pitch_axis->integer]   * lookScale;
+	float pitch   = j_pitch->value   * CL_JoystickLookCurve( cl.joystickAxis[j_pitch_axis->integer] ) * lookScale;
 	float up      = j_up->value      * cl.joystickAxis[j_up_axis->integer];
 
 	if ( !(in_speed.active ^ cl_run->integer) ) {

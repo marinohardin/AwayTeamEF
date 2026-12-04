@@ -443,6 +443,7 @@ extern	cvar_t	*j_forward_axis;
 extern	cvar_t	*j_side_axis;
 extern	cvar_t	*j_up_axis;
 extern	cvar_t	*gp_lookSens;
+extern	cvar_t	*j_lookCurve;
 
 extern	cvar_t	*cl_timedemo;
 extern	cvar_t	*cl_aviFrameRate;

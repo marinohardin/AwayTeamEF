@@ -109,6 +109,7 @@ cvar_t	*j_forward_axis;
 cvar_t	*j_side_axis;
 cvar_t	*j_up_axis;
 cvar_t	*gp_lookSens;	// gamepad look-speed multiplier (yaw+pitch), surfaced in the joystick settings menu
+cvar_t	*j_lookCurve;	// look-stick response curve exponent (1 linear; the Steam Deck setup uses 2)
 
 cvar_t	*cl_activeAction;
 
@@ -4559,6 +4560,7 @@ void CL_Init( void ) {
 	j_up =           Cvar_Get ("j_up",           "0", CVAR_ARCHIVE);
 
 	gp_lookSens =    Cvar_Get ("gp_lookSens",    "1.0", CVAR_ARCHIVE);
+	j_lookCurve =    Cvar_Get ("j_lookCurve",    "1", CVAR_ARCHIVE);
 
 	j_pitch_axis =   Cvar_Get ("j_pitch_axis",   "3", CVAR_ARCHIVE);
 	j_yaw_axis =     Cvar_Get ("j_yaw_axis",     "2", CVAR_ARCHIVE);

@@ -18,6 +18,12 @@ The launcher on each platform helps you point the game at your data. **Every pla
 ### Highlights
 - **Meta Quest 2 (experimental alpha).** Play the campaign, co-op and Holomatch in VR as a standalone Quest app, no PC needed. It's new and has had little testing on real headsets, so keep a backup of your saves. It's a separate APK on this release: see the [Quest install guide](https://github.com/marinohardin/AwayTeamEF/blob/main/docs/vr/INSTALL-QUEST.md).
 
+### Linux & Steam Deck
+- **Update Now.** The Linux launcher downloads the new version itself, shows its progress, checks it against GitHub's checksum and replaces the AppImage, then restarts. On a Steam Deck in Gaming Mode there's no browser or Desktop Mode trip any more. (This helps from the next update on: getting 1.5.2 is still the old way.)
+- **A calmer right stick.** On the Deck, the look stick turns at half its old top speed and small tilts turn slowly for aiming. Change it with the launcher's new **Controller look** slider (single player and Holomatch) or single player's Gamepad look.
+- **The trackpad and touchscreen work in menus** in Gaming Mode: the trackpad moves the cursor, and a tap or drag puts it under your finger.
+- **No extra smoothing on the trackpad** in play, so the view follows your finger more closely.
+
 ### Single player & everyone
 - **Saves replace an older save of the same name on Windows.** Quicksave, autosave checkpoints and the holodeck's exit save used to keep the first file ever written, so `load quik` brought back an old game and leaving the VOY13 holodeck could strand you. They now overwrite, and a save that can't be written says so in red in the console.
 - **Quicksave tells you it worked.** "Game Saved" shows on screen, and the Load menu lists it as "Quicksave - <map>". Saves are also sorted by date correctly across a new year.

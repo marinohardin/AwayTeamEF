@@ -148,20 +148,36 @@ relative mode, but not the menu cursor, which reads the free pointer's
 position. With this on, the pointer stays captured in menus too and the menu
 cursor follows SDL's position for it (the sum of the relative motion, kept
 inside the window), so a menu reads the trackpad the same way play does.
-Touch-screen taps still land where they touch: the click carries the touch
-position. 0 (default) = off, 1 = on.
-Off by default: on the Steam Deck it made touch-screen drags move the cursor
-proportionally instead of under the finger.
+Touch-screen taps and drags put the cursor under the finger: touch-made mouse motion is
+ignored and the cursor follows the finger's position instead (SDL_FINGER* events).
+0 (default) = automatic: on under gamescope (XDG_CURRENT_DESKTOP=gamescope or
+GAMESCOPE_WAYLAND_DISPLAY set), off elsewhere; 1 = on; 2 = off. (A test build's -1
+counts as automatic.)
 in_mouseTrace 1 prints every mouse motion and button event SDL delivers.
 */
 #if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
 static cvar_t *in_menuRelativeMouse = NULL;
 
+static qboolean IN_UnderGamescope( void )
+{
+	static int known = -1;
+	if ( known < 0 ) {
+		const char *d = getenv( "XDG_CURRENT_DESKTOP" );
+		const char *g = getenv( "GAMESCOPE_WAYLAND_DISPLAY" );
+		known = ( ( d && !Q_stricmp( d, "gamescope" ) ) || ( g && g[0] ) ) ? 1 : 0;
+	}
+	return known ? qtrue : qfalse;
+}
+
 static qboolean IN_MenuRelativeMouse( void )
 {
-	// only 1 turns it on: a test build's -1 ("under gamescope") may be in a saved config
-	return ( in_menuRelativeMouse && cl_flexibleDisplay && cl_flexibleDisplay->integer
-		&& in_menuRelativeMouse->integer == 1 ) ? qtrue : qfalse;
+	if ( !in_menuRelativeMouse || !cl_flexibleDisplay || !cl_flexibleDisplay->integer )
+		return qfalse;
+	if ( in_menuRelativeMouse->integer == 1 )
+		return qtrue;
+	if ( in_menuRelativeMouse->integer == 2 )
+		return qfalse;
+	return IN_UnderGamescope( );
 }
 #else
 #define IN_MenuRelativeMouse( ) qfalse
@@ -1957,6 +1973,34 @@ static void IN_TouchFinger( SDL_TouchFingerEvent *f, int phase )
 void IN_ClearCrouchToggle( void ) { }
 #endif
 
+#if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
+/*
+===============
+IN_MenuFinger
+
+in_menuRelativeMouse: a touch puts the menu cursor where the finger is. tfinger x/y are
+0..1 across the window; SDL's own pointer is moved there too, so the trackpad carries on
+from the finger's spot.
+===============
+*/
+static void IN_MenuFinger( const SDL_TouchFingerEvent *f )
+{
+	int ww, wh, x, y, xrel, yrel;
+
+	SDL_GetWindowSize( SDL_window, &ww, &wh );
+	if ( ww <= 0 || wh <= 0 )
+		return;
+	x = (int)( f->x * ww );
+	y = (int)( f->y * wh );
+	if( in_mouseTrace && in_mouseTrace->integer )
+		Com_Printf( "[mouse] finger %s %.3f,%.3f -> %d,%d\n", f->type == SDL_FINGERDOWN ? "down" : "move", f->x, f->y, x, y );
+	SDL_WarpMouseInWindow( SDL_window, x, y );
+	IN_UpdateMouseMenuPosition( x, y, &xrel, &yrel );
+	if ( xrel || yrel )
+		Com_QueueEvent( in_eventTime, SE_MOUSE, xrel, yrel, 0, NULL );
+}
+#endif
+
 /*
 ===============
 IN_ProcessEvents
@@ -2191,6 +2235,12 @@ static void IN_ProcessEvents( void )
 					Com_Printf( "[mouse] t=%u motion which %d pos %d,%d rel %d,%d | active %d catcher 0x%x\n",
 						(unsigned)e.motion.timestamp, (int)e.motion.which, e.motion.x, e.motion.y,
 						e.motion.xrel, e.motion.yrel, mouseActive, Key_GetCatcher( ) );
+#if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
+				// a relative-mode menu follows a finger from SDL_FINGER* (below): touch-made motion
+				// only moves SDL's relative position, which would drag the cursor proportionally
+				if( e.motion.which == SDL_TOUCH_MOUSEID && mouseActive && IN_MenuRelativeNow( ) )
+					break;
+#endif
 				// a menu under in_menuRelativeMouse reads the position (below), not the deltas
 				if( mouseActive && !IN_MenuRelativeNow( ) )
 				{
@@ -2220,6 +2270,13 @@ static void IN_ProcessEvents( void )
 			case SDL_FINGERDOWN:   IN_TouchFinger( &e.tfinger, 0 ); break;
 			case SDL_FINGERMOTION: IN_TouchFinger( &e.tfinger, 1 ); break;
 			case SDL_FINGERUP:     IN_TouchFinger( &e.tfinger, 2 ); break;
+#elif defined( USE_FLEXIBLE_DISPLAY )
+			case SDL_FINGERDOWN:
+			case SDL_FINGERMOTION:
+				// a relative-mode menu (Steam Deck Gaming Mode): the cursor goes under the finger
+				if( mouseActive && IN_MenuRelativeNow( ) )
+					IN_MenuFinger( &e.tfinger );
+				break;
 #endif
 
 			case SDL_MOUSEBUTTONDOWN:
