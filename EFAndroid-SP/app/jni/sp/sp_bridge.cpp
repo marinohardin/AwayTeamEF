@@ -1696,7 +1696,12 @@ static intptr_t SP_CgameSyscall( intptr_t cmd, ... ){
         int rw=0, rh=0; SPR_GetVidSize(&rw,&rh);
         if(rw>0 && rh>0){ g_glconfig.vidWidth=rw; g_glconfig.vidHeight=rh; g_glconfig.windowAspect=(float)rw/(float)rh; }
         *(glconfig_t*)P(0) = g_glconfig; return 0; }
-    case CG_GETGAMESTATE:  *(gameState_t*)P(0) = g_gameState; return 0;
+    // Rebuilt from the live configstrings on every call: the cgame asks for it at level start and on
+    // each `cs` server command (CG_ConfigStringModified), and retail's client has the changed
+    // configstring in its gamestate by then. The copy built at level start made every change during
+    // play read the old value: a script's music change restarted the level's first track, and the
+    // player's new model (the Infiltration disguise, issue #26) never showed.
+    case CG_GETGAMESTATE:  BuildGameState(); *(gameState_t*)P(0) = g_gameState; return 0;
     // Retail CL_GetCurrentSnapshotNumber: return the LATEST built snap's number + its serverTime.
     case CG_GETCURRENTSNAPSHOTNUMBER: {
         int latest = g_snapNum - 1;
