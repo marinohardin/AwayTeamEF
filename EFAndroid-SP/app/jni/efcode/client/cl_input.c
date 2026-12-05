@@ -372,6 +372,8 @@ void CL_MouseEvent( int dx, int dy, int time ) {
 	} else if (Key_GetCatcher( ) & KEYCATCH_CGAME) {
 		VM_Call (cgvm, CG_MOUSE_EVENT, dx, dy);
 #endif
+	} else if ( dx <= IN_MENU_CURSOR_RESET / 2 ) {
+		return;		// a menu cursor reset that arrived after the menu closed
 	} else {
 		cl.mouseDx[cl.mouseIndex] += dx;
 		cl.mouseDy[cl.mouseIndex] += dy;

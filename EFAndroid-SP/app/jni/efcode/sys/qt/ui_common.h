@@ -10,6 +10,7 @@ This file is part of VoyagerSP (GPLv2 or later, like the rest of the engine).
 #ifndef EF_QT_UI_COMMON_H
 #define EF_QT_UI_COMMON_H
 
+#include <QAbstractScrollArea>
 #include <QtWidgets>
 #include <functional>
 
@@ -49,6 +50,7 @@ bool testSet( const char *name );			/* set, not empty, not "0" */
 bool deck();								/* lc_is_steam_deck() or VOYAGERSP_TEST_DECK=1 */
 double scale();								/* 1.0, or a larger factor on the Deck */
 inline int px( int v ) { return int( v * scale() + 0.5 ); }
+void touchScroll( QAbstractScrollArea *a );	/* a finger (or mouse) drag on the page scrolls it, with flick */
 
 /* ---- colours (all derived from the active palette, so light and dark both work) ------- */
 bool dark();

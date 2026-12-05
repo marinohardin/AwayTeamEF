@@ -904,6 +904,31 @@ void IN_UpdateMouseMenuPosition( int xabs, int yabs, int *xrelp, int *yrelp ) {
 
 /*
 ===============
+IN_MenuCursorResync
+
+Puts the menu cursor exactly at a window position before a click. The menus get the
+cursor as relative moves and drop them while no menu is up, so it can drift from the
+pointer; a reset to the corner and an absolute move (queued, so in order with the
+other events) leave no drift.
+===============
+*/
+#ifndef __ANDROID__
+static void IN_MenuCursorResync( int xabs, int yabs )
+{
+	int x, y;
+
+	mouse640X = 0.0f;
+	mouse640Y = 0.0f;
+	IN_UpdateMouseMenuPosition( xabs, yabs, &x, &y );
+	if( IN_TRACING( ) )
+		IN_Trace( "[mouse] menu cursor at %d,%d (window %d,%d)\n", x, y, xabs, yabs );
+	Com_QueueEvent( in_eventTime, SE_MOUSE, IN_MENU_CURSOR_RESET, IN_MENU_CURSOR_RESET, 0, NULL );
+	Com_QueueEvent( in_eventTime, SE_MOUSE, x, y, 0, NULL );
+}
+#endif
+
+/*
+===============
 IN_SyncMousePosition
 
 cl_flexibleDisplay tells the UI that it's 640x480. This results in
@@ -1267,6 +1292,10 @@ static int IN_GamepadMenuKey( int button, int defaultKey )
 		case SDL_CONTROLLER_BUTTON_B:          return K_ESCAPE;
 		case SDL_CONTROLLER_BUTTON_START:      return K_ENTER;
 		case SDL_CONTROLLER_BUTTON_BACK:       return K_ESCAPE;
+		// a stick click clicks at the menu cursor: Steam's default Deck layout makes the right
+		// trackpad a right stick, so pressing the trackpad down is a right-stick click
+		case SDL_CONTROLLER_BUTTON_LEFTSTICK:  return K_MOUSE1;
+		case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return K_MOUSE1;
 		case SDL_CONTROLLER_BUTTON_DPAD_UP:    return K_UPARROW;
 		case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  return K_DOWNARROW;
 		case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  return K_LEFTARROW;
@@ -2398,14 +2427,9 @@ static void IN_ProcessEvents( void )
 					// A touch screen's pointer jumps to the finger with the press (Steam Deck Gaming
 					// Mode), and in_menuRelativeMouse drops a touch's absolute motion but its click
 					// carries the touch position.
-					if( cl_flexibleDisplay->integer && ( Key_GetCatcher( ) & KEYCATCH_UI ) &&
+					if( e.type == SDL_MOUSEBUTTONDOWN && cl_flexibleDisplay->integer && ( Key_GetCatcher( ) & KEYCATCH_UI ) &&
 						( !mouseActive || ( e.button.which == SDL_TOUCH_MOUSEID && IN_MenuRelativeNow( ) ) ) )
-					{
-						int xrel, yrel;
-						IN_UpdateMouseMenuPosition( e.button.x, e.button.y, &xrel, &yrel );
-						if( xrel || yrel )
-							Com_QueueEvent( in_eventTime, SE_MOUSE, xrel, yrel, 0, NULL );
-					}
+						IN_MenuCursorResync( e.button.x, e.button.y );
 #endif
 					switch( e.button.button )
 					{

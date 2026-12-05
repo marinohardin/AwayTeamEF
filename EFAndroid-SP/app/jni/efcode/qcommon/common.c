@@ -2041,12 +2041,13 @@ void Com_QueueEvent( int time, sysEventType_t type, int value, int value2, int p
 {
 	sysEvent_t  *ev;
 
-	// combine mouse movement with previous mouse event
-	if ( type == SE_MOUSE && eventHead != eventTail )
+	// combine mouse movement with previous mouse event (not a menu cursor reset to the
+	// corner, IN_MENU_CURSOR_RESET, or the absolute move after it: see IN_MenuCursorResync)
+	if ( type == SE_MOUSE && eventHead != eventTail && value > IN_MENU_CURSOR_RESET / 2 )
 	{
 		ev = &eventQueue[ ( eventHead + MAX_QUEUED_EVENTS - 1 ) & MASK_QUEUED_EVENTS ];
 
-		if ( ev->evType == SE_MOUSE )
+		if ( ev->evType == SE_MOUSE && ev->evValue > IN_MENU_CURSOR_RESET / 2 )
 		{
 			ev->evValue += value;
 			ev->evValue2 += value2;

@@ -370,7 +370,9 @@ and sets up the controller (left stick moves, right stick looks, triggers fire).
 the bindings under Controls; the Linux launcher's **Set Steam Deck Controls** button (next to **Use
 Recommended**, which sets them too) puts them back. Either key binding button keeps the controller's.
 In menus either stick (and the right trackpad, which Steam's default layout makes a stick) moves the
-cursor, A clicks and B goes back; a tap on the touchscreen clicks where you touch. Press Steam+X for
+cursor, A or pressing the trackpad clicks and B goes back; a tap on the touchscreen clicks where you
+touch. The launcher takes the controller too: the sticks and trackpad move the pointer, A or a
+trackpad press clicks, B closes a dialog, the D-pad scrolls, and a finger drag scrolls the page. Press Steam+X for
 the on-screen keyboard when you need to type. For aim that follows your finger exactly, set the right
 trackpad to **As Mouse** in the game's Steam controller layout (the controller icon on its Steam page).
 The launcher's **Controller look** slider sets how fast the right stick turns, in single player and

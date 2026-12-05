@@ -9,6 +9,7 @@ This file is part of VoyagerSP (GPLv2 or later, like the rest of the engine).
 #include "launcher_window.h"
 #include "dialogs.h"
 #include "instance.h"
+#include "pad_cursor.h"
 
 #include <cmath>
 #include <atomic>
@@ -214,6 +215,8 @@ void LauncherWindow::build()
 	m_scroll->setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
 	m_scroll->setAlignment( Qt::AlignHCenter | Qt::AlignTop );
 	outer->addWidget( m_scroll );
+	if ( deck() )
+		touchScroll( m_scroll );
 
 	QWidget *content = new QWidget;
 	content->setFixedWidth( px( 620 ) );
@@ -1436,6 +1439,7 @@ void LauncherWindow::doPlay()
 		return;
 	}
 	lc_store_save( lc_store_shared() );
+	PadCursor::stop();
 	lc_exec( argv, envp.constData() );
 	/* only returns on failure */
 	alert( this, Critical, "The game couldn't be started.", U( strerror( errno ) ) );
@@ -1726,6 +1730,7 @@ void LauncherWindow::restartFrom( const QByteArray &appImage )
 		return;
 	}
 	char *const argv[] = { const_cast<char *>( appImage.constData() ), const_cast<char *>( "--launcher" ), nullptr };
+	PadCursor::stop();
 	execv( appImage.constData(), argv );
 	alert( this, Warning, "Elite Force couldn't restart.", QString( "Quit and open it again to use the new version (%1)." )
 		.arg( U( strerror( errno ) ) ) );

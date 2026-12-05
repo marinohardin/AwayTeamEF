@@ -1176,6 +1176,9 @@ void IN_Shutdown( void );
 void IN_Restart( void );
 #ifdef USE_FLEXIBLE_DISPLAY
 void IN_SyncMousePosition( void );
+// an SE_MOUSE delta this negative puts the menu cursor in its top-left corner; the queue
+// never merges it with its neighbours, so the absolute move queued after it lands exactly
+#define IN_MENU_CURSOR_RESET -10000
 #endif
 
 /*

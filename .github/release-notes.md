@@ -21,7 +21,8 @@ The launcher on each platform helps you point the game at your data. **Every pla
 ### Linux & Steam Deck
 - **Update Now.** The Linux launcher downloads the new version itself, shows its progress, checks it against GitHub's checksum and replaces the AppImage, then restarts. On a Steam Deck in Gaming Mode there's no browser or Desktop Mode trip any more. (This helps from the next update on: getting 1.5.2 is still the old way.)
 - **A calmer right stick.** On the Deck, the look stick turns at half its old top speed and small tilts turn slowly for aiming. Change it with the launcher's new **Controller look** slider (single player and Holomatch) or single player's Gamepad look.
-- **The sticks and trackpad work in menus.** Either stick moves the menu cursor and A clicks; Steam's default Deck layout makes the right trackpad a stick, so it moves the cursor too. A tap on the touchscreen clicks where you touch.
+- **The sticks and trackpad work in menus.** Either stick moves the menu cursor; A or pressing the trackpad clicks. Steam's default Deck layout makes the right trackpad a stick, so it moves the cursor too. A tap on the touchscreen clicks exactly where you touch.
+- **The controller works in the launcher.** The sticks and trackpad move the pointer, A or a trackpad press clicks, B closes a dialog, and the D-pad scrolls. Drag the page with a finger to scroll it.
 - **The on-screen keyboard stops popping up** every time a menu opens in Gaming Mode. Press Steam+X when you want it, to type a save name.
 - **No extra smoothing on a mouse trackpad** in play. For aim that follows your finger exactly, set the right trackpad to **As Mouse** in the game's Steam controller layout.
 
