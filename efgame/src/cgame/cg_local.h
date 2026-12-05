@@ -299,6 +299,8 @@ typedef struct {
 	snapshot_t	activeSnapshots[2];
 
 	float		frameInterpolation;	// (float)( cg.time - cg.frame->serverTime ) / (cg.nextFrame->serverTime - cg.frame->serverTime)
+	float		leanOfs;			// the player's lean for this frame's view: ps.leanofs blended between the two
+									// snapshots, like the origin (CG_PredictPlayerState); the game moves it per 50 ms tick
 
 	qboolean	thisFrameTeleport;
 	qboolean	nextFrameTeleport;
@@ -550,6 +552,7 @@ extern	markPoly_t		cg_markPolys[MAX_MARK_POLYS];
 
 extern	vmCvar_t		cg_centertime;
 extern	vmCvar_t		cg_runpitch;
+extern	vmCvar_t		cg_vrActive;
 extern	vmCvar_t		cg_runroll;
 extern	vmCvar_t		cg_bobup;
 extern	vmCvar_t		cg_bobpitch;
@@ -1189,5 +1192,13 @@ void FX_PaladinProjHitPlayer( vec3_t origin, vec3_t dir );
 void FX_RifleShot( vec3_t start, vec3_t end );
 void FX_RifleHitWall( vec3_t origin, vec3_t dir );
 void FX_RifleHitPlayer( vec3_t origin );
+
+// The point and axes that effects face and are culled from (cg_vr.cpp). Without VR these are
+// cg.refdef's own; in VR, the real head: between the eyes, turned as the headset is, so sprites
+// and beams built here face the player instead of the body's flat view.
+const float		*CG_FXViewOrg( void );
+const vec3_t	*CG_FXViewAxis( void );
+float			CG_FXNearCullSq( void );		// effects nearer than this (squared) are skipped
+void			CG_VR_SetFXView( qboolean firstPerson );	// once per frame, after the view is set
 
 #endif	//__CG_LOCAL_H__

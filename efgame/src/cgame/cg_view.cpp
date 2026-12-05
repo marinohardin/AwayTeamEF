@@ -3,6 +3,7 @@
 #include "cg_local.h"
 #include "FX_Public.h"
 #include "../game/coop_public.h"
+#include "../game/vr_shared.h"
 
 float cg_zoomFov;
 
@@ -350,6 +351,32 @@ static void CG_StepOffset( void ) {
 	}
 }
 
+// the eye, for the game (shots, NPC sight)
+static void CG_StoreEyePoint( void ) {
+	centity_t	*playerCent = &cg_entities[COOP_ViewClientNum()];
+
+	if ( playerCent && playerCent->gent && playerCent->gent->client )
+	{
+		VectorCopy( cg.refdef.vieworg, playerCent->gent->client->renderInfo.eyePoint );
+		VectorCopy( cg.refdefViewAngles, playerCent->gent->client->renderInfo.eyeAngles );
+	}
+}
+
+// VR: the standing eye height, also while crouched (the headset lowers the eye)
+static int CG_VRViewHeight( void ) {
+	const playerState_t	*ps = &cg.predicted_player_state;
+	centity_t			*cent;
+
+	if ( !( ps->pm_flags & PMF_DUCKED ) ) {
+		return ps->viewheight;
+	}
+	cent = &cg_entities[ps->clientNum];
+	if ( cent->gent && cent->gent->client ) {
+		return cent->gent->client->standheight + STANDARD_VIEWHEIGHT_OFFSET;
+	}
+	return DEFAULT_MAXS_2 + STANDARD_VIEWHEIGHT_OFFSET;
+}
+
 /*
 ===============
 CG_OffsetFirstPersonView
@@ -437,6 +464,17 @@ static void CG_OffsetFirstPersonView( void ) {
 
 //===================================
 
+	if ( cg_vrActive.integer )
+	{
+		// VR: the headset moves the eye from here (the renderer adds the real head's offset),
+		// so a crouch, a lean and the bob come from the player's own head, not added again:
+		// the standing eye height, smoothed stairs, no bob, landing dip or key lean
+		origin[2] += CG_VRViewHeight();
+		CG_StepOffset();
+		CG_StoreEyePoint();
+		return;
+	}
+
 	// add view height
 	origin[2] += cg.predicted_player_state.viewheight;
 
@@ -469,14 +507,14 @@ static void CG_OffsetFirstPersonView( void ) {
 	// add step offset
 	CG_StepOffset();
 
-	if(cg.snap->ps.leanofs != 0)
+	if(cg.leanOfs != 0.0f)
 	{
 		vec3_t	right;
 		//add leaning offset
 		//FIXME: when crouching, this bounces up and down?!
-		cg.refdefViewAngles[2] += (float)cg.snap->ps.leanofs/2;
+		cg.refdefViewAngles[2] += cg.leanOfs/2;
 		AngleVectors(cg.refdefViewAngles, NULL, right, NULL);
-		VectorMA(cg.refdef.vieworg, (float)cg.snap->ps.leanofs, right, cg.refdef.vieworg);
+		VectorMA(cg.refdef.vieworg, cg.leanOfs, right, cg.refdef.vieworg);
 	}
 
 	// pivot the eye based on a neck length
@@ -492,15 +530,7 @@ static void CG_OffsetFirstPersonView( void ) {
 	}
 #endif
 
-	{
-		centity_t	*playerCent = &cg_entities[COOP_ViewClientNum()];
-
-		if ( playerCent && playerCent->gent && playerCent->gent->client )
-		{
-			VectorCopy( cg.refdef.vieworg, playerCent->gent->client->renderInfo.eyePoint );
-			VectorCopy( cg.refdefViewAngles, playerCent->gent->client->renderInfo.eyeAngles );
-		}
-	}
+	CG_StoreEyePoint();
 }
 
 //======================================================================
@@ -882,6 +912,8 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView ) {
 	CG_BuildSolidList();
 	// update cvars
 	CG_UpdateCvars();
+	// VR: the hands for this frame (inactive without VR)
+	CG_VR_RefreshPose();
 
 	// the engine can resize the screen in place (desktop Alt+Enter / Video menu):
 	// re-read the size every frame so the 3D view and the HUD follow it
@@ -1002,6 +1034,10 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView ) {
 			CGCam_UpdateFade();
 			inwater = CG_CalcViewValues();
 		}
+		// VR: effects face the real head in first person (cutscene cameras are drawn flat)
+		CG_VR_SetFXView( !in_camera && !s_dialogCamLatched );
+		if ( !in_camera && !s_dialogCamLatched )
+			CG_VR_AddUseBox();
 	}   // close the dialog-camera latch+freeze block
 
 	//This is done from the vieworg to get origin for non-attenuated sounds

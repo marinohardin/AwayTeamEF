@@ -5,6 +5,7 @@
 #include "../game/anims.h"
 #include "../game/boltons.h"
 #include "../game/coop_public.h"
+#include "../game/vr_shared.h"
 
 #define	LOOK_SWING_SCALE	0.5
 
@@ -1633,6 +1634,19 @@ void CG_PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t torso[3], vec3_t h
 	lookingSpeed = yawSpeed;
 
 	VectorCopy( cent->lerpAngles, headAngles );
+	if ( cent->gent && cent->gent->s.number != COOP_ViewClientNum() && !( cent->currentState.eFlags & EF_NPC ) )
+	{
+		// co-op, a VR partner: the head looks, and the torso turns, where its weapon hand points
+		// (its view angles are only the body's yaw)
+		if ( COOP_VRAimAngles( cent->gent, headAngles ) )
+		{
+			// the torso keeps up with the hand (the weapon is held where it points)
+			torsoYawSwingTolMin = -15;
+			torsoYawSwingTolMax = 15;
+			torsoPitchSwingTolMin = -10;
+			torsoPitchSwingTolMax = 10;
+		}
+	}
 	headAngles[YAW] = AngleMod( headAngles[YAW] );
 	VectorClear( legsAngles );
 	VectorClear( torsoAngles );
@@ -2198,6 +2212,15 @@ void CG_LightningBolt( centity_t *cent, vec3_t origin )
 		angs[ROLL] = 0;
 	}
 	AngleVectors( angs, forward, NULL, NULL );
+	if ( cent->gent->s.number == COOP_ViewClientNum() && !cg.renderingThirdPerson )
+	{	// VR: the beam leaves the hand along its pointing ray
+		CG_VR_ShotRay( origin, org, forward );
+	}
+	else if ( cent->gent->s.number != COOP_ViewClientNum() && cg_thirdPerson.integer != 2 )
+	{	// co-op, a VR partner: its angles look from its eye at where its hand shoots
+		// (COOP_VRAimEntity), so the beam's end is found from there; it is drawn from the gun
+		COOP_VRBeamEye( cent->gent, cent->lerpOrigin, org );
+	}
 
 	VectorMA( org, weaponData[cent->currentState.weapon].range, forward, end );
 	

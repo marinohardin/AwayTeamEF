@@ -191,6 +191,8 @@ void ServerWindow::Impl::build()
 	QWidget *content = new QWidget;
 	scroll->setWidget( content );
 	outer->addWidget( scroll );
+	if ( deck() )
+		touchScroll( scroll );
 	QVBoxLayout *root = new QVBoxLayout( content );
 	root->setContentsMargins( px( 28 ), px( 28 ), px( 28 ), px( 22 ) );
 	root->setSpacing( px( 16 ) );

@@ -369,6 +369,14 @@ files into the folder above, and play from Gaming Mode. On the first run the gam
 and sets up the controller (left stick moves, right stick looks, triggers fire). You can change
 the bindings under Controls; the Linux launcher's **Set Steam Deck Controls** button (next to **Use
 Recommended**, which sets them too) puts them back. Either key binding button keeps the controller's.
+In menus either stick (and the right trackpad, which Steam's default layout makes a stick) moves the
+cursor, A or pressing the trackpad clicks and B goes back; a tap on the touchscreen clicks where you
+touch. The launcher takes the controller too: the sticks and trackpad move the pointer, A or a
+trackpad press clicks, B closes a dialog, the D-pad scrolls, and a finger drag scrolls the page. Press Steam+X for
+the on-screen keyboard when you need to type. For aim that follows your finger exactly, set the right
+trackpad to **As Mouse** in the game's Steam controller layout (the controller icon on its Steam page).
+The launcher's **Controller look** slider sets how fast the right stick turns, in single player and
+Holomatch (single player's Controls menu has it too, as Gamepad look).
 
 The `ReadMe.txt` that comes with each download ([Windows](windows/ReadMe.txt),
 [Linux](linux/ReadMe.txt)) has the details, including command-line options.
@@ -389,7 +397,9 @@ The `ReadMe.txt` that comes with each download ([Windows](windows/ReadMe.txt),
   menu brings the launcher back; **Cmd+Q** quits for good (**Cmd+W** and the game window's
   close button ask first, so a stray Cmd+W doesn't end your game). When a newer version is on this
   page's Releases, the launcher says so, with a **Download…** button (checked at most once a
-  day; **Check for Updates…** and **Check for Updates Automatically** are in the app menu).
+  day; **Check for Updates…** and **Check for Updates Automatically** are in the app menu). The Linux
+  AppImage has **Update Now** instead: it downloads the new version, checks it and replaces the AppImage
+  in place, so a Steam Deck in Gaming Mode updates without a browser or Desktop Mode.
   
   <img width="632" height="835" alt="Launcher" src="https://github.com/user-attachments/assets/4fdfcc38-e8df-4c28-8d81-f0ef899a40b9" />
 - **Holomatch (multiplayer).** Join games on your local network (LAN party, see

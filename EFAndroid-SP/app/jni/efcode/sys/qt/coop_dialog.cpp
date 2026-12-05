@@ -298,6 +298,8 @@ CoopDialog::CoopDialog( QWidget *parent, bool canPlay, const QString &address, c
 	scroll->setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
 	scroll->setWidget( content );
 	content->setMinimumWidth( px( 560 ) );
+	if ( deck() )
+		touchScroll( scroll );
 
 	QVBoxLayout *outer = new QVBoxLayout( this );
 	outer->setContentsMargins( 0, 0, 0, 0 );

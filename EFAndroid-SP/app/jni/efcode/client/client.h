@@ -135,6 +135,13 @@ typedef struct {
 
 	int			serverId;			// included in each client message so the server
 												// can tell if it is for a prior map_restart
+
+	// Holomatch: the reward count handed to the cgame while the server's reward
+	// value is one the stock cgame can't play (CL_GuardSnapshotReward)
+	qboolean	rewardCountHeld;
+	int			rewardCount;
+	qboolean	rewardWarned;
+
 	// big stuff at end of structure so most offsets are 15 bits or less
 	clSnapshot_t	snapshots[PACKET_BACKUP];
 
@@ -436,6 +443,7 @@ extern	cvar_t	*j_forward_axis;
 extern	cvar_t	*j_side_axis;
 extern	cvar_t	*j_up_axis;
 extern	cvar_t	*gp_lookSens;
+extern	cvar_t	*j_lookCurve;
 
 extern	cvar_t	*cl_timedemo;
 extern	cvar_t	*cl_aviFrameRate;

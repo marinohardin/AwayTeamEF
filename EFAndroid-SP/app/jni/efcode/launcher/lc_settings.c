@@ -800,6 +800,84 @@ int lc_controls_apply( const char *homeBase, lc_controls_set set, char *err, siz
 	return 1;
 }
 
+/* ===================================================================== */
+/* one archived cvar in both modes' configs: Controller look speed       */
+
+/* text with every "set/seta <name> ..." line dropped and `seta <name> "<value>"` added; malloc'd */
+char *lc_cfg_set_text( const char *text, const char *name, const char *value )
+{
+	size_t tl = text ? strlen( text ) : 0, nl = strlen( name ), k = 0;
+	char *out = malloc( tl + nl + strlen( value ) + 16 );
+	const char *p = text;
+
+	if ( !out )
+		return NULL;
+	while ( p && *p ) {
+		const char *eol = strchr( p, '\n' ), *q = p;
+		size_t n = eol ? (size_t)( eol - p + 1 ) : strlen( p );
+		int drop = 0;
+
+		while ( *q == ' ' || *q == '\t' )
+			q++;
+		if ( !lc_strnicmp( q, "seta ", 5 ) || !lc_strnicmp( q, "set ", 4 ) ) {
+			q += q[3] == 'a' || q[3] == 'A' ? 5 : 4;
+			while ( *q == ' ' || *q == '\t' )
+				q++;
+			if ( *q == '"' )
+				q++;
+			drop = !lc_strnicmp( q, name, nl ) && ( q[nl] == ' ' || q[nl] == '\t' || q[nl] == '"' );
+		}
+		if ( !drop ) {
+			memcpy( out + k, p, n );
+			k += n;
+		}
+		p += n;
+	}
+	if ( k && out[k - 1] != '\n' )
+		out[k++] = '\n';
+	k += (size_t)sprintf( out + k, "seta %s \"%s\"\n", name, value );
+	out[k] = 0;
+	return out;
+}
+
+int lc_config_set_cvar( const char *homeBase, const char *name, const char *value, char *err, size_t errSize )
+{
+	int holomatch;
+
+	if ( err && errSize )
+		err[0] = 0;
+	lc_mkdir_p( homeBase );
+	for ( holomatch = 0; holomatch <= 1; holomatch++ ) {
+		char path[LC_MAX_PATH], *text, *out;
+		size_t len;
+		int64_t mtime;
+
+		lc_config_path( homeBase, holomatch, path, sizeof( path ) );
+		text = lc_read_file( path, &len );
+		mtime = text ? lc_file_mtime( path ) : -1;
+		out = lc_cfg_set_text( text, name, value );
+		free( text );
+		if ( !out ) {
+			if ( err )
+				lc_strlcpy( err, "Out of memory.", errSize );
+			return 0;
+		}
+		if ( !lc_write_file_atomic( path, out, strlen( out ) ) ) {
+			if ( err ) {
+				char why[256];
+				lc_file_error( why, sizeof( why ), NULL );
+				snprintf( err, errSize, "Couldn't write %s: %s", lc_path_basename( path ), why );
+			}
+			free( out );
+			return 0;
+		}
+		free( out );
+		if ( mtime >= 0 )
+			lc_file_set_mtime( path, mtime );	/* not graphics: keep which mode ran last */
+	}
+	return 1;
+}
+
 int lc_controls_recommended_in_use( const char *homeBase )
 {
 	int holomatch, ok = 1;

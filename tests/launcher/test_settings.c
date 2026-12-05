@@ -377,6 +377,20 @@ static void TestNames( void )
 	CHECK( strlen( out ) == 31 );
 }
 
+/* Controller look speed: one cvar replaced in a config, other lines kept */
+static void TestSetCvar( void )
+{
+	char *o = lc_cfg_set_text( "bind w +forward\nseta gp_lookSens \"1.0\"\nseta sensitivity \"5\"\n  SET gp_looksens 2\nseta gp_lookSensX \"9\"", "gp_lookSens", "0.50" );
+	CHECK( o != NULL );
+	if ( o ) {
+		CHECK_STR( o, "bind w +forward\nseta sensitivity \"5\"\nseta gp_lookSensX \"9\"\nseta gp_lookSens \"0.50\"\n" );
+		free( o );
+	}
+	o = lc_cfg_set_text( NULL, "j_lookCurve", "2" );
+	CHECK( o && !strcmp( o, "seta j_lookCurve \"2\"\n" ) );
+	free( o );
+}
+
 int main( void )
 {
 	TestCfgParsing( );
@@ -385,5 +399,6 @@ int main( void )
 	TestBrightness( );
 	TestCmod( );
 	TestNames( );
+	TestSetCvar( );
 	return TEST_DONE( );
 }

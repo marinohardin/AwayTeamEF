@@ -323,6 +323,18 @@ void Sys_Remove( const char *ospath )
 }
 
 /*
+==============
+Sys_Rename
+
+POSIX rename() replaces an existing target atomically
+==============
+*/
+qboolean Sys_Rename( const char *from, const char *to )
+{
+	return rename( from, to ) == 0 ? qtrue : qfalse;
+}
+
+/*
 ==================
 Sys_Mkdir
 ==================

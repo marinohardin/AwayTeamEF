@@ -56,7 +56,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${EF_QT_ICON})
 
 add_executable(ef-launcher
   main.cpp ui_common.cpp widgets.cpp launcher_window.cpp hud_dialog.cpp data_ui.cpp coop_dialog.cpp
-  server_config.cpp master_dialog.cpp browser_dialog.cpp server_window.cpp instance.cpp levelshot.cpp
+  server_config.cpp master_dialog.cpp browser_dialog.cpp server_window.cpp instance.cpp levelshot.cpp pad_cursor.cpp
   dialogs.h widgets.h launcher_window.h
   ${EF_QT_QRC})
 set_target_properties(ef-launcher PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${EF_ENGINE_OUTPUT_DIR}")
@@ -67,6 +67,7 @@ if(DEFINED EF_HOMEPATH_NAME)
   target_compile_definitions(ef-launcher PRIVATE EF_HOMEPATH_NAME="${EF_HOMEPATH_NAME}")
 endif()
 target_link_libraries(ef-launcher PRIVATE Qt6::Widgets Qt6::Network Qt6::Gui Qt6::Core eflauncher ef_qt_jpeg)
+target_link_libraries(ef-launcher PRIVATE ${CMAKE_DL_LIBS})   # pad_cursor.cpp loads SDL3
 if(EF_QT_NEED_ZLIB)
   target_link_libraries(ef-launcher PRIVATE ef_qt_zlib)
 endif()

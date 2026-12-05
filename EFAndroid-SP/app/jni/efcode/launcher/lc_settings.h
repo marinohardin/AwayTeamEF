@@ -118,6 +118,13 @@ int lc_controls_apply( const char *homeBase, lc_controls_set set, char *err, siz
 /* 1 when both modes' configs bind exactly the recommended keys */
 int lc_controls_recommended_in_use( const char *homeBase );
 
+/* ---- one archived cvar in both modes' configs (Controller look speed) ---------------------
+   Replaces any set/seta line for name with `seta name "value"` in <homeBase>'s single player
+   and Holomatch configs. 1 ok, else 0 with why in err. */
+int lc_config_set_cvar( const char *homeBase, const char *name, const char *value, char *err, size_t errSize );
+/* the text form of that: malloc'd, NULL out of memory (text may be NULL) */
+char *lc_cfg_set_text( const char *text, const char *name, const char *value );
+
 #ifdef __cplusplus
 }
 #endif
