@@ -318,6 +318,13 @@ static void TestAsset( void )
 	r.asset = info;
 	r.asset.size = -1;
 	CHECK( lc_update_can_install( &r ) == 0 );
+	/* no SHA-256 digest (or a broken one): no Update Now */
+	r.asset = info;
+	r.asset.sha256[0] = 0;
+	CHECK( lc_update_can_install( &r ) == 0 );
+	r.asset = info;
+	r.asset.sha256[10] = 'G';
+	CHECK( lc_update_can_install( &r ) == 0 );
 }
 
 #if defined( __linux__ )
@@ -372,6 +379,16 @@ static void TestInstall( void )
 	setenv( "VOYAGERSP_TEST_UPDATE_ASSET", fresh, 1 );
 	CHECK( lc_update_self_target( got, sizeof( got ) ) == 1 );
 	CHECK_STR( got, target );
+
+	/* no checksum from GitHub: refused before anything is downloaded */
+	setenv( "VOYAGERSP_TEST_UPDATE_NOSUM", "1", 1 );
+	lc_update_fetch( "1.5.2", &r );
+	CHECK( lc_update_can_install( &r ) == 0 );
+	CHECK( lc_update_install( &r, target, NULL, NULL, err, sizeof( err ) ) == 0 );
+	CHECK( strstr( err, "no checksum" ) != NULL );
+	CHECK_STR( Slurp( target ), "old" );
+	CHECK( access( "Old-x86_64.AppImage.part", F_OK ) != 0 );
+	unsetenv( "VOYAGERSP_TEST_UPDATE_NOSUM" );
 
 	/* a checksum that doesn't match leaves the old one */
 	setenv( "VOYAGERSP_TEST_UPDATE_BADSUM", "1", 1 );

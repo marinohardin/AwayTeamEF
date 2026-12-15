@@ -557,6 +557,8 @@ static void TestAsset( lc_update_result *out )
 		out->asset.size = -1;
 	if ( lc_env( "VOYAGERSP_TEST_UPDATE_BADSUM" ) )
 		out->asset.sha256[0] = out->asset.sha256[0] == '0' ? '1' : '0';
+	if ( lc_env( "VOYAGERSP_TEST_UPDATE_NOSUM" ) )
+		out->asset.sha256[0] = 0;			/* a release whose JSON has no digest */
 }
 
 void lc_update_fetch( const char *appVersion, lc_update_result *out )
@@ -850,12 +852,27 @@ int lc_update_self_target( char *path, size_t size )
 #endif
 }
 
+/* 64 lowercase hex digits: what Sha256FromDigest gives for a usable "sha256:..." digest */
+static int ValidSha256( const char *hex )
+{
+	int i;
+
+	for ( i = 0; i < 64; i++ )
+		if ( !( ( hex[i] >= '0' && hex[i] <= '9' ) || ( hex[i] >= 'a' && hex[i] <= 'f' ) ) )
+			return 0;
+	return hex[64] == 0;
+}
+
+/* Update Now is offered only for a download it can verify: GitHub's SHA-256 digest is required
+   (no digest, no install; the release page's Download button is the way then) */
 int lc_update_can_install( const lc_update_result *r )
 {
 	char prefix[256];
 	size_t n;
 
 	if ( !r || !r->ok || !r->version[0] || !r->asset.url[0] || r->asset.size <= 0 )
+		return 0;
+	if ( !ValidSha256( r->asset.sha256 ) )
 		return 0;
 	n = strlen( r->asset.name );
 	if ( n < 9 || lc_stricmp( r->asset.name + n - 9, ".AppImage" ) )
@@ -887,6 +904,12 @@ int lc_update_install( const lc_update_result *r, const char *target,
 	FILE *f;
 	int rc;
 
+	/* fail closed: never replace the AppImage with a download that can't be checked */
+	if ( r && r->ok && r->asset.url[0] && !ValidSha256( r->asset.sha256 ) ) {
+		lc_snprintf( err, errSize, "GitHub gave no checksum for this download, so it can't be checked. Nothing was changed" );
+		lc_log( "Updates: %s", err );
+		return 0;
+	}
 	if ( !lc_update_can_install( r ) ) {
 		lc_snprintf( err, errSize, "This release has no AppImage to install" );
 		return 0;
@@ -909,11 +932,10 @@ int lc_update_install( const lc_update_result *r, const char *target,
 		lc_log( "Updates: %s", err );
 		return 0;
 	}
-	if ( !lc_sha256_file( part, hex, &got ) || got != r->asset.size
-		|| ( r->asset.sha256[0] && strcmp( hex, r->asset.sha256 ) ) ) {
+	if ( !lc_sha256_file( part, hex, &got ) || got != r->asset.size || strcmp( hex, r->asset.sha256 ) ) {
 		remove( part );
 		lc_snprintf( err, errSize, "The download didn't match the release (%lld of %lld bytes%s). Nothing was changed",
-			got, r->asset.size, r->asset.sha256[0] && got == r->asset.size ? ", checksum differs" : "" );
+			got, r->asset.size, got == r->asset.size ? ", checksum differs" : "" );
 		lc_log( "Updates: %s", err );
 		return 0;
 	}
@@ -937,8 +959,7 @@ int lc_update_install( const lc_update_result *r, const char *target,
 		lc_log( "Updates: %s", err );
 		return 0;
 	}
-	lc_log( "Updates: installed %s (%s, %lld bytes, sha256 %s)", r->version, r->asset.name, got,
-		r->asset.sha256[0] ? "checked" : "not given" );
+	lc_log( "Updates: installed %s (%s, %lld bytes, sha256 checked)", r->version, r->asset.name, got );
 	return 1;
 #endif
 }

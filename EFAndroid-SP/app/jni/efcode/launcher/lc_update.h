@@ -63,7 +63,7 @@ void lc_update_alert_texts( const lc_update_result *r, const char *appVersion,
 /* the AppImage this copy runs from ($APPIMAGE), when it and its folder are writable; 0 on
    other platforms, outside an AppImage, or read-only */
 int lc_update_self_target( char *path, size_t size );
-/* r names an AppImage download from this repo's releases that Update Now can install */
+/* r names an AppImage download from this repo's releases, with GitHub's SHA-256 digest, that Update Now can install */
 int lc_update_can_install( const lc_update_result *r );
 /* download r's AppImage next to target (target.part), check its size, GitHub's SHA-256 and the
    AppImage header, then rename it over target. 1 installed, 0 failed (err; target untouched),
