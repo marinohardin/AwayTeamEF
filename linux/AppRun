@@ -69,6 +69,15 @@ if [ "$onDeck" = 1 ] && [ "$dedicated" = 0 ] && [ "$mode" != none ]; then
 		[ -e "$base/deck.cfg" ] || cp "$HERE/usr/share/eliteforce-marino/deck.cfg" "$base/deck.cfg"
 		: > "$marker"
 		set -- +set r_fullscreen 1 +set r_mode -2 +exec deck.cfg "$@"
+		: > "$HOMEDIR/.deck-tuning-2-$mode"
+	fi
+	# 1.5.2's controller tuning (softer, curved look stick; no mouse smoothing), once for
+	# copies set up by an older version (the launcher does the same)
+	tuned="$HOMEDIR/.deck-tuning-2-$mode"
+	if [ ! -e "$tuned" ]; then
+		mkdir -p "$HOMEDIR"
+		: > "$tuned"
+		set -- +seta gp_lookSens 0.5 +seta j_lookCurve 2 +seta m_filter 0 "$@"
 	fi
 fi
 if [ "$onDeck" = 1 ] || [ "${EF_JOYSTICK:-}" = 1 ]; then

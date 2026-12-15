@@ -22,6 +22,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // cl_cgame.c  -- client system interaction with client game
 
 #include "client.h"
+#ifdef EF_VR
+#include "../vr/vr_hm.h"
+#endif
 
 #include "../botlib/botlib.h"
 
@@ -318,6 +321,50 @@ void	CL_GetCurrentSnapshotNumber( int *snapshotNumber, int *serverTime ) {
 
 /*
 ====================
+CL_GuardSnapshotReward
+
+Holomatch only. The stock cgame drops the client with "Bad reward_t" when the
+reward count in the playerstate rises while the reward value is outside
+1..5 (impressive, excellent, denied, first strike, streak). Some modded
+servers send other values. While the value is one of those, the count the
+cgame sees is held at its last value, so the cgame skips a reward sound it
+has no sound for instead of leaving the game. A valid reward lets the real
+count through again. Valid rewards pass unchanged, so normal play is not
+affected.
+====================
+*/
+#define CL_PERS_REWARD_COUNT	6
+#define CL_PERS_REWARD			7
+
+static void CL_GuardSnapshotReward( int snapshotNumber, playerState_t *ps ) {
+	int count = ps->persistant[CL_PERS_REWARD_COUNT];
+	int reward = ps->persistant[CL_PERS_REWARD];
+
+	if ( reward >= 1 && reward <= 5 ) {
+		cl.rewardCount = count;
+		cl.rewardCountHeld = qtrue;
+		return;
+	}
+
+	// first snapshot, or the count went down (the server reset it)
+	if ( !cl.rewardCountHeld || count < cl.rewardCount ) {
+		cl.rewardCount = count;
+		cl.rewardCountHeld = qtrue;
+		return;
+	}
+
+	if ( count != cl.rewardCount ) {
+		if ( !cl.rewardWarned ) {
+			cl.rewardWarned = qtrue;
+			Com_Printf( "Server sent unknown reward %i (count %i, snapshot %i); reward sound skipped\n",
+				reward, count, snapshotNumber );
+		}
+		ps->persistant[CL_PERS_REWARD_COUNT] = cl.rewardCount;
+	}
+}
+
+/*
+====================
 CL_GetSnapshot
 ====================
 */
@@ -353,6 +400,9 @@ qboolean	CL_GetSnapshot( int snapshotNumber, snapshot_t *snapshot ) {
 	snapshot->serverTime = clSnap->serverTime;
 	Com_Memcpy( snapshot->areamask, clSnap->areamask, sizeof( snapshot->areamask ) );
 	snapshot->ps = clSnap->ps;
+	if ( Com_Holomatch() ) {
+		CL_GuardSnapshotReward( snapshotNumber, &snapshot->ps );
+	}
 	count = clSnap->numEntities;
 	if ( count > MAX_ENTITIES_IN_SNAPSHOT ) {
 		Com_DPrintf( "CL_GetSnapshot: truncated %i entities to %i\n", count, MAX_ENTITIES_IN_SNAPSHOT );
@@ -749,6 +799,10 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		S_UpdateEntityPosition( args[1], VMA(2) );
 		return 0;
 	case CG_S_RESPATIALIZE:
+#ifdef EF_VR
+		VR_HM_Respatialize( args[1], VMA(2), VMA(3), args[4] );	// VR in Holomatch: hear from the head
+		return 0;
+#endif
 		S_Respatialize( args[1], VMA(2), VMA(3), args[4] );
 		return 0;
 	case CG_S_REGISTERSOUND:
@@ -778,12 +832,23 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		return 0;
 #endif
 	case CG_R_CLEARSCENE:
+#ifdef EF_VR
+		VR_HM_SceneClear();
+#endif
 		re.ClearScene();
 		return 0;
 	case CG_R_ADDREFENTITYTOSCENE:
+#ifdef EF_VR
+		if ( VR_HM_SceneAddEntity( VMA(1) ) ) {
+			return 0;	// VR in Holomatch: the view weapon and its beams, moved to the hand
+		}
+#endif
 		re.AddRefEntityToScene( VMA(1) );
 		return 0;
 	case CG_R_ADDPOLYTOSCENE:
+#ifdef EF_VR
+		VR_HM_ScenePoly( args[2], VMA(3) );
+#endif
 		re.AddPolyToScene( args[1], args[2], VMA(3), 1 );
 		return 0;
 #ifndef ELITEFORCE
@@ -794,6 +859,11 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		return re.LightForPoint( VMA(1), VMA(2), VMA(3), VMA(4) );
 #endif
 	case CG_R_ADDLIGHTTOSCENE:
+#ifdef EF_VR
+		if ( VR_HM_SceneAddLight( VMA(1), VMF(2), VMF(3), VMF(4), VMF(5) ) ) {
+			return 0;
+		}
+#endif
 		re.AddLightToScene( VMA(1), VMF(2), VMF(3), VMF(4), VMF(5) );
 		return 0;
 #ifndef ELITEFORCE
@@ -802,6 +872,9 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		return 0;
 #endif
 	case CG_R_RENDERSCENE:
+#ifdef EF_VR
+		VR_HM_SceneRender( VMA(1) );	// VR in Holomatch: the gun at the hand, the view for the aim, the laser and the dot
+#endif
 #ifdef USE_FLEXIBLE_DISPLAY
 		if ( CL_FLEX_CGAME ) {
 			refdef_t fd;

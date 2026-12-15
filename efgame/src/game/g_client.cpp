@@ -375,6 +375,45 @@ The game can override any of the settings and call gi.SetUserinfo
 if desired.
 ============
 */
+/*
+===========
+G_PlayerModelIsDisguise / G_SetPlayerHazardSuit
+
+The player's look is the headModel/torsoModel/legsModel cvars (archived, and carried
+in every save). The Infiltration mission's disguise sets them to the Scavenger
+models, and its scripts take it off again by setting the team back to Starfleet.
+===========
+*/
+qboolean G_PlayerModelIsDisguise( void )
+{
+	char	head[MAX_QPATH];
+
+	gi.Cvar_VariableStringBuffer( "headModel", head, sizeof( head ) );
+	return ( !Q_stricmpn( head, "munroscav", 9 ) || !Q_stricmpn( head, "alexascav", 9 ) ) ? qtrue : qfalse;
+}
+
+// now: set the cvars at once; else queue it as a console command, after the script's
+// disguise (also queued) when both come in one frame, as the original revert did
+void G_SetPlayerHazardSuit( qboolean now )
+{
+	extern cvar_t	*g_sex;
+	// the defaults the New Game menu and the engine use (ui_game.cpp PlayerConfig_SetMale)
+	const qboolean	female = ( g_sex && g_sex->string[0] == 'f' ) ? qtrue : qfalse;
+	const char		*head = female ? "alexandria/default" : "munro/default";
+	const char		*suit = female ? "hazardfemale/default" : "hazard/default";
+
+	if ( now )
+	{
+		gi.cvar_set( "headModel", head );
+		gi.cvar_set( "torsoModel", suit );
+		gi.cvar_set( "legsModel", suit );
+	}
+	else
+	{
+		gi.SendConsoleCommand( va( "headModel %s; torsoModel %s; legsModel %s\n", head, suit, suit ) );
+	}
+}
+
 void ClientUserinfoChanged( int clientNum ) {
 	gentity_t *ent;
 	char	*s;
@@ -940,6 +979,16 @@ qboolean ClientSpawn(gentity_t *ent, SavedGameJustLoaded_e eSavedGameJustLoaded 
 				}
 			}*/
 		}
+	}
+	// Issue #26: every spawn but a straight full load makes the player Starfleet again (above),
+	// while the disguise models stayed in the cvars, the config and every later save. Then the
+	// mission's own revert (SET_PLAYER_TEAM TEAM_STARFLEET) saw no team change and did nothing,
+	// and the disguise lasted for the rest of the game. A player who isn't disguised wears the
+	// hazard suit; a full save from inside the disguise keeps TEAM_DISGUISE and its models.
+	if ( index == 0 && client->playerTeam != TEAM_DISGUISE && G_PlayerModelIsDisguise() )
+	{
+		G_SetPlayerHazardSuit( qtrue );
+		ClientUserinfoChanged( 0 );
 	}
 	ent->max_health = client->ps.stats[STAT_MAX_HEALTH];
 	return beamInEffect;

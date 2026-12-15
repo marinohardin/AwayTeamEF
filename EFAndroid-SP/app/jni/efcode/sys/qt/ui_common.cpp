@@ -8,6 +8,9 @@ This file is part of VoyagerSP (GPLv2 or later, like the rest of the engine).
 
 #include "ui_common.h"
 
+#include <QAbstractScrollArea>
+#include <QScroller>
+#include <QScrollerProperties>
 #include <QThread>
 #include <cmath>
 
@@ -128,6 +131,19 @@ private:
 };
 
 }	/* namespace */
+
+/* Steam Deck: Gaming Mode turns a touch into a mouse press and drag, which on its own only
+   selects; with QScroller the drag scrolls the page and a flick keeps it going. A press that
+   doesn't move still reaches the button under it (after a short wait to tell the two apart). */
+void touchScroll( QAbstractScrollArea *a )
+{
+	QScroller::grabGesture( a->viewport(), QScroller::LeftMouseButtonGesture );
+	QScrollerProperties p = QScroller::scroller( a->viewport() )->scrollerProperties();
+	p.setScrollMetric( QScrollerProperties::MousePressEventDelay, 0.12 );
+	p.setScrollMetric( QScrollerProperties::HorizontalOvershootPolicy, QScrollerProperties::OvershootAlwaysOff );
+	p.setScrollMetric( QScrollerProperties::VerticalOvershootPolicy, QScrollerProperties::OvershootAlwaysOff );
+	QScroller::scroller( a->viewport() )->setScrollerProperties( p );
+}
 
 void installPlaceholderFix()
 {

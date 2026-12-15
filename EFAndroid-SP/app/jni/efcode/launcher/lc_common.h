@@ -220,6 +220,15 @@ lc_store *lc_store_shared( void );
    headers: NULL-terminated "Name: value" list or NULL. */
 int lc_http_get( const char *url, const char *const *headers, int timeoutSeconds,
 	char **body, size_t *len, long *status, char *err, size_t errSize );
+#define LC_HTTP_CANCELLED		(-3)	/* the progress callback asked to stop */
+/* progress of lc_http_download: got and total bytes (total 0 while unknown); nonzero cancels.
+   Called on the downloading thread. */
+typedef int (*lc_http_progress_fn)( void *user, long long got, long long total );
+/* GET url (redirects followed) into the file path (created or truncated). Gives up when no
+   byte arrives for stallSeconds. *status = the final HTTP code; a non-2xx answer is
+   LC_HTTP_FAILED with err filled. The file is left as written: the caller removes it. */
+int lc_http_download( const char *url, const char *const *headers, const char *path, int stallSeconds,
+	lc_http_progress_fn progress, void *user, long *status, char *err, size_t errSize );
 
 #ifdef __cplusplus
 }

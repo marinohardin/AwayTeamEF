@@ -22,6 +22,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #include "client.h"
+#ifdef EF_VR
+#include "../vr/vr_move.h"
+#include "../vr/vr_hm.h"
+#endif
 #include "../../sp/sp_ui.h"   // EF1 SP native UI (libefui.so) drive hooks
 
 unsigned	frame_msec;
@@ -368,6 +372,8 @@ void CL_MouseEvent( int dx, int dy, int time ) {
 	} else if (Key_GetCatcher( ) & KEYCATCH_CGAME) {
 		VM_Call (cgvm, CG_MOUSE_EVENT, dx, dy);
 #endif
+	} else if ( dx <= IN_MENU_CURSOR_RESET / 2 ) {
+		return;		// a menu cursor reset that arrived after the menu closed
 	} else {
 		cl.mouseDx[cl.mouseIndex] += dx;
 		cl.mouseDy[cl.mouseIndex] += dy;
@@ -390,6 +396,31 @@ void CL_JoystickEvent( int axis, int value, int time ) {
 
 /*
 =================
+CL_JoystickLookCurve
+
+j_lookCurve shapes the look stick: the axis (-32767..32767 past the dead zone) is raised to
+that power, keeping its sign. 1 = linear (the original feel); 2 = small tilts turn slowly
+for aiming while a full tilt still turns at full speed.
+=================
+*/
+static float CL_JoystickLookCurve( int axis ) {
+	float n, c = j_lookCurve ? j_lookCurve->value : 1.0f;
+
+	if ( c <= 1.001f && c >= 0.999f )
+		return (float)axis;
+	if ( c < 0.5f )
+		c = 0.5f;
+	else if ( c > 4.0f )
+		c = 4.0f;
+	n = (float)abs( axis ) / 32767.0f;
+	if ( n > 1.0f )
+		n = 1.0f;
+	n = powf( n, c ) * 32767.0f;
+	return axis < 0 ? -n : n;
+}
+
+/*
+=================
 CL_JoystickMove
 =================
 */
@@ -401,10 +432,10 @@ void CL_JoystickMove( usercmd_t *cmd ) {
 	// (j_forward * 32767 >> 127), so scaling forward/side has no perceptible effect (run/no-run).
 	float lookScale = gp_lookSens ? gp_lookSens->value : 1.0f;
 
-	float yaw     = j_yaw->value     * cl.joystickAxis[j_yaw_axis->integer]     * lookScale;
+	float yaw     = j_yaw->value     * CL_JoystickLookCurve( cl.joystickAxis[j_yaw_axis->integer] )   * lookScale;
 	float right   = j_side->value    * cl.joystickAxis[j_side_axis->integer];
 	float forward = j_forward->value * cl.joystickAxis[j_forward_axis->integer];
-	float pitch   = j_pitch->value   * cl.joystickAxis[j_pitch_axis->integer]   * lookScale;
+	float pitch   = j_pitch->value   * CL_JoystickLookCurve( cl.joystickAxis[j_pitch_axis->integer] ) * lookScale;
 	float up      = j_up->value      * cl.joystickAxis[j_up_axis->integer];
 
 	if ( !(in_speed.active ^ cl_run->integer) ) {
@@ -606,6 +637,11 @@ usercmd_t CL_CreateCmd( void ) {
 	// get basic movement from joystick
 	CL_JoystickMove( &cmd );
 
+#ifdef EF_VR
+	// VR controllers: the stick's speed in proportion to its deflection, crouch, no key lean
+	VR_Move_Cmd( &cmd );
+#endif
+
 	// check to make sure the angles haven't wrapped
 	if ( cl.viewangles[PITCH] - oldAngles[PITCH] > 90 ) {
 		cl.viewangles[PITCH] = oldAngles[PITCH] + 90;
@@ -615,6 +651,13 @@ usercmd_t CL_CreateCmd( void ) {
 
 	// store out the final values
 	CL_FinishMove( &cmd );
+
+#ifdef EF_VR
+	// VR in Holomatch: the angles aim where the hand points, the movement turned to match
+	VR_HM_Cmd( &cmd );
+	// VR on a ladder: moving into it climbs, as the flat view's pitch makes it do
+	VR_Move_LadderCmd( &cmd );
+#endif
 
 	// regression harness (qcommon/regress.c): scripted input in place of the keyboard and mouse
 	if ( Regress_Active() ) {

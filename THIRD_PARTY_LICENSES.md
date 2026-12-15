@@ -19,7 +19,7 @@ Re-check with `ls` / `otool -L` whenever the toolchain changes.
 |---|---|---|---|
 | Engine (Quake III Arena → ioquake3 → lilium-voyager; Quake3e `renderervk`) plus the Android and macOS port code | `EFAndroid-SP/app/jni/efcode`, `EFAndroid-SP/app/jni/sp`, `EFAndroid-SP/app/jni/macos` | GPL-2.0-or-later | [LICENSE](LICENSE) |
 | Elite Force SP game/UI modules (`libefgame.dylib`, `libefui.dylib`) | `efgame/` | Raven Software Limited Use Software License Agreement (non-commercial, free distribution only, for use with the retail game). **Not open source.** | `efgame/STEF Game Source License.doc` |
-| cMod game modules by Noah Metzger (Chomenor): `pakcmod-release-*.pk3` (Holomatch cgame/ui/qagame QVMs), bundled unchanged with his permission | app: `Contents/Resources/cmod` (not in git; see `macos/cmod/README.txt`) | Raven Software Limited Use Software License Agreement (built from Raven's game source; same terms as `efgame/`). Loaded at runtime, not linked into the engine. **Not open source.** | `STEF Game Source License.doc`, next to the pk3 |
+| cMod game modules by Noah Metzger (Chomenor): `pakcmod-release-*.pk3` (Holomatch cgame/ui/qagame QVMs), bundled unchanged with his permission | app: `Contents/Resources/cmod`; Quest APK: `assets/cmod` (see `macos/cmod/README.txt`) | Raven Software Limited Use Software License Agreement (built from Raven's game source; same terms as `efgame/`). Loaded at runtime, not linked into the engine. **Not open source.** | `STEF Game Source License.doc`, next to the pk3 |
 
 ## 2. Libraries compiled into the engine executable (in-tree sources)
 
@@ -38,6 +38,18 @@ license.)
 The tree also contains `libogg`, `libvorbis`, `opus`, `opusfile`, `curl`, `SDL2` sources, and the LCC
 QVM compiler (`efcode/tools/lcc`). The macOS build does **not** compile any of them. OpenAL is optional
 and loaded at runtime from the system `OpenAL.framework`; it is not bundled.
+
+**VR build only** (CMake option `EF_VR`, off by default; no desktop release compiles it):
+
+| Component | Version | Path | License | Text |
+|---|---|---|---|---|
+| Khronos OpenXR headers (`openxr.h`, `openxr_platform.h`, `openxr_platform_defines.h`, `openxr_loader_negotiation.h`) | OpenXR-SDK `release-1.1.65` | `deps/openxr/include/openxr` | Apache-2.0 OR MIT (SPDX header in each file); used under Apache-2.0 | `deps/openxr/LICENSE` |
+
+Headers only in the repository: no OpenXR loader source is vendored. The Quest APK
+(`VR=1 android/make-apk.sh`) bundles `libopenxr_loader.so`, the Khronos OpenXR loader, built from
+the OpenXR-SDK-Source `release-1.1.65` source tarball (downloaded and checksum-checked by the script),
+Apache-2.0, with its bundled jsoncpp (MIT or public domain), jnipp (MIT) and android-jni-wrappers
+(BSL-1.0). The license texts are in that tarball (`LICENSE`, `src/external/*/LICENSE`).
 
 ## 3. Shared libraries bundled in the macOS `.app`
 

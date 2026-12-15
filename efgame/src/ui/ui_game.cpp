@@ -531,6 +531,25 @@ static void UI_WipeTourHubSaveDirectory (void)
 
 /*
 =======================
+UI_SaveDateKey
+
+A save's "MM/DD/YY" date as YYMMDD, so saves sort by year first (comparing the
+string itself put January's saves below December's)
+=======================
+*/
+static int UI_SaveDateKey( const char *date )
+{
+	int	mm = 0, dd = 0, yy = 0;
+
+	if ( sscanf( date, "%d/%d/%d", &mm, &dd, &yy ) != 3 )
+	{
+		return 0;
+	}
+	return ( yy % 100 ) * 10000 + mm * 100 + dd;
+}
+
+/*
+=======================
 UI_SortSaveGames
 =======================
 */
@@ -550,7 +569,7 @@ static int UI_SortSaveGames( const void *a, const void *b )
 	timeB = (eb +iSG_COMMENT_SIZE/2);
 	dateB = (eb + iSG_COMMENT_SIZE/2 + 9);
 
-	value = Q_stricmp( dateB, dateA );
+	value = UI_SaveDateKey( dateB ) - UI_SaveDateKey( dateA );
 	if (!value)	//	Equal date
 	{
 		value = Q_stricmp( timeB, timeA );

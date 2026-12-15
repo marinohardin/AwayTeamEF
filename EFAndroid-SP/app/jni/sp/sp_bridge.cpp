@@ -11,6 +11,12 @@
 #include "tr_types.h"             // glconfig_t, refEntity_t, refdef_t
 #include "../cgame/cg_public.h"   // cgameImport_t (CG_*), snapshot_t
 #include "../client/vmachine.h"   // cgameExport_t (CG_INIT, CG_DRAW_ACTIVE_FRAME)
+#ifdef EF_VR
+#include "vr_shared.h"            // CG_VR_GETPOSE, vrGamePose_t (efgame/src/game)
+#include "vr_input.h"             // VR_EngineBodyHand (efcode/vr)
+#include "vr_wheel.h"             // the weapon wheel: its list and the slow-motion clock (efcode/vr)
+static int g_vrWeaponsAt = 0;     // when the cgame last listed the weapons (Sys_Milliseconds; 0: none this level)
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,7 +73,7 @@ extern "C" {
     int   FS_Seek( fileHandle_t f, long offset, int origin );
     int   FS_FOpenFileWrite( const char *qpath );
     int   FS_FOpenFileRead( const char *qpath, fileHandle_t *file, qboolean uniqueFILE );
-    void  FS_Rename( const char *from, const char *to );
+    qboolean FS_Rename( const char *from, const char *to );
     cvar_t *Cvar_Get( const char *name, const char *value, int flags );
     void  Cvar_Set( const char *name, const char *value );
     int   Cvar_Flags( const char *name );   // engine flags, or CVAR_NONEXISTENT if unregistered
@@ -153,6 +159,7 @@ extern "C" {
     int         CoopNet_CorePakFile( const char *qpath );
     int         CoopNet_HostHasGuest( void );
     int         CoopNet_GuestViewTime( void );
+    int         CoopNet_GuestVRAim( float muzzle[3], float forward[3] );
 }
 static qboolean SP_CoopGuestCmd( usercmd_t *cmd ){
     int angles[3], buttons = 0, weapon = 0; signed char fwd = 0, side = 0, up = 0;
@@ -163,11 +170,13 @@ static qboolean SP_CoopGuestCmd( usercmd_t *cmd ){
     return qtrue;
 }
 static qboolean SP_CoopGuestConnected( void ){ return CoopNet_HostHasGuest() ? qtrue : qfalse; }
+static qboolean SP_CoopGuestVRAim( float muzzle[3], float forward[3] ){ return CoopNet_GuestVRAim( muzzle, forward ) ? qtrue : qfalse; }
 static qboolean SP_CoopCorePakFile( const char *qpath ){ return CoopNet_CorePakFile( qpath ) ? qtrue : qfalse; }
 static void SP_CoopSetBridge( void ){
     typedef void (*coopSetBridge_t)( const coopBridge_t * );
     static coopBridge_t bridge = { COOP_BRIDGE_VERSION, SP_CoopGuestCmd, CoopNet_GuestName, SP_CoopGuestConnected,
-                                   CoopNet_GuestViewTime, CoopNet_GuestSex, CoopNet_GuestLook, SP_CoopCorePakFile };
+                                   CoopNet_GuestViewTime, CoopNet_GuestSex, CoopNet_GuestLook, SP_CoopCorePakFile,
+                                   SP_CoopGuestVRAim };
     coopSetBridge_t set = (coopSetBridge_t)SP_ModuleSym( g_lib, "COOP_SetBridge" );   // only in EF_COOP game modules
     if( set ) set( &bridge );
 }
@@ -876,6 +885,10 @@ extern "C" void SP_UnloadGame( void ){
 #endif
     SP_EndCutsceneSkip();   // a load / new game / abort ends any camera-scene skip (timescale back to 1)
     SP_ResetFrameGates();   // ... and the pause/skip sound and draw gates
+#ifdef EF_VR
+    VR_Wheel_Reset( "level over" );   // the wheel shuts and time runs at normal speed again
+    g_vrWeaponsAt = 0;
+#endif
     // H3: g_linked[] holds raw gentity_t* into the module we just dlclose'd. Leaving them dangling is a
     // use-after-free waiting for one missing g_spActive gate. The next spawn resets g_numLinked anyway;
     // zero them now so nothing can walk a freed pointer in between.
@@ -1118,6 +1131,93 @@ static qboolean SP_EntInView( const SP_View *v, gentity_t *e ){
     }
     return ( inPVS && ( connected || !anyArea ) ) ? qtrue : qfalse;
 }
+
+#ifdef EF_VR
+// ---- VR room-scale (efcode/vr/vr_move.c): the body follows the player's real steps ----
+// Before each ClientThink, the head's distance past the lean radius becomes a move of the player's
+// box through the same collision the game uses (W_Trace), with a stair step-up. What it achieves
+// moves the head origin, so a wall stops the body and the head ends up outside it (vr_move.c then
+// pushes the eye back and fades). The game modules are unchanged; only the player's origin moves.
+#define EF_VR_MOVE_NO_CMD   // the game's usercmd_t is not the engine's
+#include "vr_move.h"
+#include "bg_public.h"   // MASK_*, PM_NORMAL, STEPSIZE, the player sizes
+
+static void SP_VR_StepMove( gentity_t *ent, playerState_t *ps, const float want[3], float got[3] ){
+    trace_t tr;
+    vec3_t start, end, best;
+    VectorCopy( ps->origin, start );
+    VectorAdd( start, want, end );
+    end[2] = start[2];
+    W_Trace( &tr, start, ent->mins, ent->maxs, end, ent->s.number, MASK_PLAYERSOLID );
+    if( tr.allsolid || tr.startsolid ){ VectorClear( got ); return; }
+    VectorCopy( tr.endpos, best );
+    if( tr.fraction < 1.0f ){
+        // blocked: try a stair step (up, across, down), as pmove's step slide does
+        trace_t up, across, down;
+        vec3_t upEnd, acrossEnd, downEnd;
+        VectorCopy( start, upEnd ); upEnd[2] += STEPSIZE;
+        W_Trace( &up, start, ent->mins, ent->maxs, upEnd, ent->s.number, MASK_PLAYERSOLID );
+        if( !up.allsolid ){
+            VectorAdd( up.endpos, want, acrossEnd ); acrossEnd[2] = up.endpos[2];
+            W_Trace( &across, up.endpos, ent->mins, ent->maxs, acrossEnd, ent->s.number, MASK_PLAYERSOLID );
+            VectorCopy( across.endpos, downEnd ); downEnd[2] = start[2] - 1.0f;
+            W_Trace( &down, across.endpos, ent->mins, ent->maxs, downEnd, ent->s.number, MASK_PLAYERSOLID );
+            float dBest = (best[0]-start[0])*(best[0]-start[0]) + (best[1]-start[1])*(best[1]-start[1]);
+            float dStep = (down.endpos[0]-start[0])*(down.endpos[0]-start[0]) + (down.endpos[1]-start[1])*(down.endpos[1]-start[1]);
+            if( !down.allsolid && down.fraction < 1.0f && down.plane.normal[2] >= MIN_WALK_NORMAL && dStep > dBest + 0.25f )
+                VectorCopy( down.endpos, best );
+        }
+    }
+    VectorSubtract( best, start, got );
+    VectorCopy( best, ps->origin );
+    VectorCopy( best, ent->currentOrigin );   // ClientThink's pmove starts from here and relinks the player
+}
+
+// once per game tick, before ClientThink
+static void SP_VR_RoomScale( void ){
+    gentity_t *p0 = SP_GEntity(0);
+    float want[3], got[3] = { 0, 0, 0 };
+    if( !p0 || !p0->client ) return;
+    playerState_t *ps = (playerState_t*)p0->client;
+    float yaw = SHORT2ANGLE( g_lastcmd.angles[YAW] + ps->delta_angles[YAW] );
+    if( !VR_Move_SPWant( yaw, want ) ) return;
+    // the game holds the player in cutscenes, when dead, frozen or noclipping: no body move
+    int canMove = ps->pm_type == PM_NORMAL && ps->stats[STAT_HEALTH] > 0 &&
+                  !Cvar_VariableIntegerValue( "cg_cameraActive" );
+    if( canMove ) SP_VR_StepMove( p0, ps, want, got );
+    VR_Move_SPMoved( want, got, canMove );
+}
+
+static float SP_VR_ViewTrace( const float start[3], const float end[3], float endpos[3] ){
+    static const vec3_t mins = { -2, -2, -2 }, maxs = { 2, 2, 2 };
+    trace_t tr;
+    W_Trace( &tr, start, mins, maxs, end, 0, MASK_SOLID );
+    if( tr.startsolid || tr.allsolid ){ VectorCopy( end, endpos ); return 1.0f; }   // no clear start: no verdict
+    VectorCopy( tr.endpos, endpos );
+    return tr.fraction;
+}
+
+// before each cgame draw: the eye's room origin for the body as the cgame draws it at cgTime
+static void SP_VR_View( int cgTime ){
+    gentity_t *p0 = SP_GEntity(0);
+    if( !p0 || !p0->client ) return;
+    playerState_t *ps = (playerState_t*)p0->client;
+    // the cgame draws the latest command's angles (CG_InterpolatePlayerState)
+    float yaw = SHORT2ANGLE( g_lastcmd.angles[YAW] + ps->delta_angles[YAW] );
+    VR_Move_SPView( cgTime, yaw, DEFAULT_MAXS_2 + STANDARD_VIEWHEIGHT_OFFSET, SP_VR_ViewTrace );
+}
+
+// the VR ladder climb (vr_move.c, VR_Move_LadderCmd): the local player as the cgame has it (host or
+// co-op guest), from the newest snapshot
+extern "C" int SP_VR_PlayerState( float origin[3], int *viewHeight, int deltaAngles[3], int *onGround ){
+    if( !g_spActive ) return 0;
+    VectorCopy( g_snap.ps.origin, origin );
+    *viewHeight = g_snap.ps.viewheight;
+    for( int i = 0; i < 3; i++ ) deltaAngles[i] = g_snap.ps.delta_angles[i];
+    *onGround = g_snap.ps.groundEntityNum != ENTITYNUM_NONE;
+    return 1;
+}
+#endif
 
 static void BuildSnapshot(void){
     memset(&g_snap, 0, sizeof(g_snap));
@@ -1442,6 +1542,80 @@ static int SP_AS_GetBModelSound(const char* name, int stage){
     return -1;
 }
 
+#ifdef EF_VR
+// CG_VR_SETAIM: the weapon hand as the cgame drew it (a co-op guest sends it with its commands)
+static float g_vrAim[6];        // muzzle from the eye, the hand's ray: body frame
+static int   g_vrAimAt = 0;     // when (Sys_Milliseconds; 0: never)
+static int SP_VRSetAim( const float *aim ){
+    memcpy( g_vrAim, aim, sizeof(g_vrAim) );
+    g_vrAimAt = Sys_Milliseconds();
+    if( !g_vrAimAt ) g_vrAimAt = 1;
+    return 1;
+}
+// CG_VR_SETWEAPONS: what the cgame lets the player switch to, for the engine's weapon wheel
+static vrWheelWeapons_t g_vrWeapons;
+static_assert( sizeof(vrWheelWeapons_t) == sizeof(vrWheelList_t) && VR_WHEEL_MAX_WEAPONS == VR_WHEEL_MAX,
+               "vrWheelWeapons_t (efgame vr_shared.h) and vrWheelList_t (efcode/vr/vr_wheel.h) must match" );
+static int SP_VRSetWeapons( const vrWheelWeapons_t *w ){
+    g_vrWeapons = *w;
+    if( g_vrWeapons.count < 0 ) g_vrWeapons.count = 0;
+    if( g_vrWeapons.count > VR_WHEEL_MAX_WEAPONS ) g_vrWeapons.count = VR_WHEEL_MAX_WEAPONS;
+    for( int i = 0; i < VR_WHEEL_MAX_WEAPONS; i++ ) g_vrWeapons.name[i][sizeof(g_vrWeapons.name[i]) - 1] = 0;
+    g_vrWeaponsAt = Sys_Milliseconds() | 1;
+    return VR_Wheel_IsOpen();
+}
+extern "C" int SP_VR_WheelWeapons( vrWheelList_t *out ){
+    // (a few seconds' grace: a long frame, such as a screenshot, mustn't shut the wheel)
+    if( !g_spActive || !g_vrWeaponsAt || Sys_Milliseconds() - g_vrWeaponsAt > 3000 ) return 0;
+    memcpy( out, &g_vrWeapons, sizeof(*out) );
+    return 1;
+}
+// The slow motion while the wheel is open: a factor on the real time the simulation is given
+// (single player only; VR_Wheel_TimeScale is 1 in co-op and Holomatch). Not a cvar, nothing saved.
+static void SP_VRWheelClock( int *delta, int skipping ){
+    static float frac = 0.0f;
+    static int slowSince = 0, slowLevel = 0;
+    const int now = Sys_Milliseconds();
+    float ts = VR_Wheel_TimeScale();
+    if( skipping ) ts = 1.0f;
+    if( ts >= 1.0f ){
+        frac = 0.0f;
+        if( slowSince ){
+            if( g_levelTime >= slowLevel )
+                binfo("VR wheel: slow time over: %d ms real, %d ms game time\n", now - slowSince, g_levelTime - slowLevel);
+            else
+                binfo("VR wheel: slow time over after %d ms real (a new level)\n", now - slowSince);
+            slowSince = 0;
+        }
+        return;
+    }
+    if( !slowSince ){ slowSince = now; slowLevel = g_levelTime; }
+    float d = *delta * ts + frac;
+    *delta = (int)d;
+    frac = d - *delta;
+}
+// CG_VR_GETPOSE: the hands for the cgame's view weapon and the game's shots (efgame vr_shared.h)
+static int SP_VRGetPose( vrGamePose_t *pose ){
+    memset( pose, 0, sizeof(*pose) );
+    pose->active = Cvar_VariableIntegerValue( "vr_active" ) ? 1 : 0;
+    if( !pose->active ) return 0;
+    for( int h = 0; h < VR_NUM_HANDS; h++ ){
+        vrBodyHand_t b;
+        if( !VR_EngineBodyHand( h == VR_HAND_WEAPON ? VR_BODY_WEAPON : VR_BODY_OFFHAND, &b ) ) continue;
+        pose->hand[h].valid = 1;
+        memcpy( pose->hand[h].origin, b.origin, sizeof(b.origin) );
+        memcpy( pose->hand[h].axis, b.axis, sizeof(b.axis) );
+    }
+    vrBodyHand_t b;
+    if( VR_EngineBodyHand( VR_BODY_HEAD, &b ) ){
+        pose->head.valid = 1;
+        memcpy( pose->head.origin, b.origin, sizeof(b.origin) );
+        memcpy( pose->head.axis, b.axis, sizeof(b.axis) );
+    }
+    return 1;
+}
+#endif
+
 static intptr_t SP_CgameSyscall( intptr_t cmd, ... ){
     intptr_t args[16]; va_list ap; va_start(ap,cmd);
     for(int i=0;i<16;i++) args[i]=va_arg(ap,intptr_t);
@@ -1512,12 +1686,22 @@ static intptr_t SP_CgameSyscall( intptr_t cmd, ... ){
     case CG_R_DRAWROTATEPIC:  SPR_DrawStretchPic(VMF(0),VMF(1),VMF(2),VMF(3),VMF(4),VMF(5),VMF(6),VMF(7),(int)A(9)); return 0; // rotation VMF(8) dropped
     case CG_R_SCISSOR:        return 0;     // no clip-rect support in re; HUD draws unclipped
     case CG_S_GETSAMPLELENGTH: return SPR_S_GetSampleLength((int)A(0));   // real sound duration ms (subtitle timing)
+#ifdef EF_VR
+    case CG_VR_GETPOSE:   return SP_VRGetPose((vrGamePose_t*)P(0));
+    case CG_VR_SETAIM:    return SP_VRSetAim((const float*)P(0));
+    case CG_VR_SETWEAPONS: return SP_VRSetWeapons((const vrWheelWeapons_t*)P(0));
+#endif
     // client state (the critical path)
     case CG_GETGLCONFIG: {   // live size: the desktop window can be resized in place (Alt+Enter)
         int rw=0, rh=0; SPR_GetVidSize(&rw,&rh);
         if(rw>0 && rh>0){ g_glconfig.vidWidth=rw; g_glconfig.vidHeight=rh; g_glconfig.windowAspect=(float)rw/(float)rh; }
         *(glconfig_t*)P(0) = g_glconfig; return 0; }
-    case CG_GETGAMESTATE:  *(gameState_t*)P(0) = g_gameState; return 0;
+    // Rebuilt from the live configstrings on every call: the cgame asks for it at level start and on
+    // each `cs` server command (CG_ConfigStringModified), and retail's client has the changed
+    // configstring in its gamestate by then. The copy built at level start made every change during
+    // play read the old value: a script's music change restarted the level's first track, and the
+    // player's new model (the Infiltration disguise, issue #26) never showed.
+    case CG_GETGAMESTATE:  BuildGameState(); *(gameState_t*)P(0) = g_gameState; return 0;
     // Retail CL_GetCurrentSnapshotNumber: return the LATEST built snap's number + its serverTime.
     case CG_GETCURRENTSNAPSHOTNUMBER: {
         int latest = g_snapNum - 1;
@@ -1931,6 +2115,9 @@ extern "C" const char *SP_RespawnSave( void ){
 //    re-locks the player) and the loadout is restored via Player_RestoreFromPrevLevel from the carry cvars.
 static void SP_SaveGameInternal(const char* name, qboolean bEAUTO){
     if(!ge || !g_spActive || !name || !name[0]){ bwarn("save: not in a game\n"); return; }
+#ifdef EF_VR
+    VR_Wheel_Reset( "save" );
+#endif
 #ifdef EF_COOP
     if( g_coopReplica ){ SP_ComPrintf()("co-op: only the host saves the game\n"); return; }
 #endif
@@ -1968,10 +2155,14 @@ static void SP_SaveGameInternal(const char* name, qboolean bEAUTO){
         const char* desc = g_spSaveComment[0] ? g_spSaveComment : g_curMap;
         // Autosaves funnel through SP_SaveGame("auto") (level-entry, target_autosave's `save auto*`,
         // and forward-transition autosave). Label them so the Load menu reads "Autosave - <map>"
-        // instead of a bare mapname; ignore any stale user comment for the auto slot.
+        // instead of a bare mapname; ignore any stale user comment for the auto slot. The quicksave
+        // (`save quik*`, the Instant Save key) reads "Quicksave - <map>" the same way.
         char autobuf[64];
         if( !strcmp(name, "auto") ){          // name is the literal lowercase "auto" for every autosave path
             snprintf(autobuf, sizeof(autobuf), "Autosave - %s", g_curMap);
+            desc = autobuf;
+        } else if( !strcmp(name, "quik") ){
+            snprintf(autobuf, sizeof(autobuf), "Quicksave - %s", g_curMap);
             desc = autobuf;
         }
         int i; for(i=0;i<63 && desc[i];i++) comm[i]=desc[i];
@@ -2044,12 +2235,27 @@ static void SP_SaveGameInternal(const char* name, qboolean bEAUTO){
     ge->WriteLevel(bEAUTO);                     // eFULL(qfalse): gclient + full entity table; eAUTO(qtrue): entity 0 + objectives/ICARUS only
     SG_Close();
     char to[96]; snprintf(to,sizeof(to),"saves/%s.sav", name);
-    FS_Rename("saves/current.sav", to);
+    // The Save menu's description is for the save it issued (ui_game.cpp stores it, then appends
+    // `save <name>`): drop it now, so later quicksaves and the game's own saves (exitholodeck,
+    // virtual) don't carry it. The autosave never reads it and may run before the menu's save.
+    const qboolean internalSave = ( !strcmp( name, "auto" ) || !strcmp( name, "exitholodeck" ) || !strcmp( name, "virtual" ) ) ? qtrue : qfalse;
+    if( strcmp( name, "auto" ) ) g_spSaveComment[0] = 0;
+    // Issue #25: Windows' rename() never replaced an existing save, and this said "wrote" anyway.
+    // FS_Rename now replaces it everywhere and reports a failure; then the old save stays, the new
+    // one is left in current.sav, and the co-op side file isn't written to disagree with the .sav.
+    if( !FS_Rename("saves/current.sav", to) ){
+        SP_ComPrintf()( S_COLOR_RED "Couldn't save the game to %s\n", to );
+        return;
+    }
     binfo("save: wrote %s (map %s, t=%d, %s)\n", to, g_curMap, tnow, bEAUTO ? "eAUTO" : "eFULL");
 #ifdef EF_COOP
     if( g_coopRep ) SP_CoopWriteSideFile( name );
 #endif
     if( !strcmp( name, "auto" ) ) g_respawnSave[0] = 0;   // the death reload goes back to this autosave
+    // A save the player asked for (a menu save, `save`, the Instant Save key) says so on screen, to
+    // this copy only (client 0: a co-op host's own screen, never sent to the guest). The game's own
+    // saves (autosave checkpoints, the holodeck's) stay quiet.
+    if( !internalSave ) I_SendServerCmd( 0, "cp \"Game Saved\"" );
 }
 
 // Public save entry (the `save` console command, deferred-autosave writer, quick-save): always eFULL, exactly
@@ -2651,6 +2857,13 @@ static void SP_CoopMakeCmd( void ){
     int shotTime = g_coopRep ? g_coopRep->TakeShotTime() : 0;
     int viewTime = ( shotTime > g_coopSentView || ( shotTime && g_coopSentView - shotTime > 1000 ) ) ? shotTime : g_coopDrawnTime;   // (or a new level)
     g_coopSeqAt = Sys_Milliseconds();
+#ifdef EF_VR
+    // a VR guest: the weapon hand the cgame drew last goes along, for the host's shots and the look
+    if( g_vrAimAt && Sys_Milliseconds() - g_vrAimAt < 200 ){
+        CoopNet_GuestSetVRAim( g_vrAim, g_vrAim + 3 );
+        c.buttons |= COOP_BUTTON_VRAIM;
+    }
+#endif
     if( !CoopNet_GuestQueueCmd( g_coopSeq + 1, an, c.buttons, c.weapon, c.forwardmove, c.rightmove, c.upmove, viewTime ) ) return;
     g_coopSeq++;
     g_coopBtn = 0;
@@ -2724,9 +2937,16 @@ static void SP_CoopReplicaDrawFrame( int stereo ){
     if( !paused ){
       int an[3]; signed char fwd=0,side=0,up=0; int btn=0;
       SPR_GetLatestCmd(an,&fwd,&side,&up,&btn);
+#ifdef EF_VR
+      btn |= VR_Move_LeanButtons();   // the newest lean goes with each command, never merged (below)
+#endif
       g_lastcmd.angles[0]=an[0]; g_lastcmd.angles[1]=an[1]; g_lastcmd.angles[2]=an[2];
       g_lastcmd.forwardmove=fwd; g_lastcmd.rightmove=side; g_lastcmd.upmove=up; g_lastcmd.buttons=btn;
+#ifdef EF_VR
+      g_lastcmd.weapon = (byte)g_weaponSelect; g_coopBtn |= btn & ~COOP_BUTTON_VRBITS; }
+#else
       g_lastcmd.weapon = (byte)g_weaponSelect; g_coopBtn |= btn; }
+#endif
     SP_CoopReplicaApply();
     SP_CoopClockFrame( paused );
     // the world is drawn on the same clock, a host frame behind (between its two newest frames)
@@ -2792,6 +3012,25 @@ static int SP_CoopHolding( int stereo ){
 // smooth per-frame structure (RunFrame every frame -> smooth view) while running at CORRECT speed
 // (the prior code added a fixed 50ms/frame -> 3x at 60fps; a 20Hz accumulator was correct-speed but
 // choppy/laggy). The delta is clamped so a hitch/pause can't teleport the simulation.
+// The player's look (headModel/torsoModel/legsModel) changed during play: a script's disguise
+// (Q3_SetPlayerTeam queues the cvars) or its removal. Retail's engine sent the changed userinfo to
+// the game (ClientUserinfoChanged), so the new models showed at once; the port only read them at
+// the next level start or load, so the Infiltration disguise appeared late and its removal never
+// showed until a reload (issue #26).
+static void SP_CheckPlayerLook( void ){
+    static cvar_t *look[3];
+    static int     seen[3] = { -1, -1, -1 };
+    static const char *const names[3] = { "headModel", "torsoModel", "legsModel" };
+    int i, changed = 0;
+    if( !ge || !g_spActive ) return;
+    for( i = 0; i < 3; i++ ){
+        if( !look[i] ) look[i] = Cvar_Get( names[i], "", 0 );
+        if( look[i]->modificationCount != seen[i] ){ seen[i] = look[i]->modificationCount; changed = 1; }
+    }
+    gentity_t *p0 = SP_GEntity(0);
+    if( changed && p0 && p0->client ) ge->ClientUserinfoChanged( 0 );
+}
+
 extern "C" void SP_DrawFrame(int serverTime, int stereo){
     (void)serverTime;
     static int fc=0; if(fc<3){ blog("SP_DrawFrame #%d stereo=%d levelTime=%d numEnt=%d\n", fc, stereo, g_levelTime, g_snap.numEntities); } fc++;
@@ -2880,6 +3119,9 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
     // drained below). serverTime is stamped per-tick inside the loop so pml.msec == 50.
     { int an[3]; signed char fwd=0,side=0,up=0; int btn=0;
       SPR_GetLatestCmd(an,&fwd,&side,&up,&btn);
+#ifdef EF_VR
+      btn |= VR_Move_LeanButtons();   // the head's lean, in the game's int buttons (BUTTON_VRLEAN)
+#endif
       g_lastcmd.angles[0]=an[0]; g_lastcmd.angles[1]=an[1]; g_lastcmd.angles[2]=an[2];
       g_lastcmd.forwardmove=fwd; g_lastcmd.rightmove=side; g_lastcmd.upmove=up; g_lastcmd.buttons=btn;
       // Propagate the cgame's selected weapon into the usercmd. The cgame reports its weapon via
@@ -2896,6 +3138,9 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
     // SP_SKIP_MAX_TICKS ticks and SP_SKIP_BUDGET_MS of real time per frame; what doesn't fit carries to
     // the next frames, so a frame never hangs. The fast-forward stops at once when the skip ends (camera
     // over) or the game queues an in-game movie, so the scene after it starts at normal speed.
+#ifdef EF_VR
+    SP_VRWheelClock( &delta, skipping );
+#endif
     int maxTicks = SP_MAX_CATCHUP;
     if( skipping ){
         float ts = Cvar_VariableValue("timescale");
@@ -2910,12 +3155,16 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
 #ifdef EF_COOP
     int coopSkipFrames = 0;
 #endif
+    SP_CheckPlayerLook();
     while( g_simResidual >= SP_SV_FRAMEMSEC ) {
         g_simResidual -= SP_SV_FRAMEMSEC;
         g_levelTime   += SP_SV_FRAMEMSEC;
         g_cmdNum++;
         g_lastcmd.serverTime = g_levelTime;
         Regress_SeedRand( g_levelTime );
+#ifdef EF_VR
+        SP_VR_RoomScale();
+#endif
         ge->ClientThink(0, &g_lastcmd);
         // The game ends a skip in ClientThink (the camera is over: skippingCinematic 0, timescale 1), and the
         // RunFrame right after it is already normal play: the script's next voice line starts there. Blocking
@@ -2924,6 +3173,9 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
         if( skipping ) s_spSoundsBlocked = Cvar_VariableIntegerValue("skippingCinematic") ? 1 : 0;
         SP_GameRunFrame();
         BuildSnapshot();
+#ifdef EF_VR
+        VR_Move_SPRecord( g_levelTime, g_snap.ps.origin, g_snap.ps.viewheight );
+#endif
 #ifdef EF_COOP
         // (while skipping, many game frames run per drawn frame: the guest gets the last of them, below)
         if( !skipping ) SP_CoopHostFrame();
@@ -2964,6 +3216,9 @@ extern "C" void SP_DrawFrame(int serverTime, int stereo){
     s_spSoundsBlocked = skipNow;
     s_spSkipDraw = skipNow;
     SP_UpdateVisemes();   // mouths follow the voice per render frame, not per sim tick
+#ifdef EF_VR
+    SP_VR_View( cgTime );
+#endif
     SP_VmMain(CG_DRAW_ACTIVE_FRAME, cgTime, stereo, qfalse);
     s_spSkipDraw = 0;
     if( skipNow ){

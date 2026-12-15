@@ -79,6 +79,9 @@ private:
 	void showUpdateBadge();
 	void setBadgeShown( bool on );
 	void checkForUpdatesNow();
+	static bool canUpdateInPlace();
+	void updateNow();
+	void restartFrom( const QByteArray &appImage );
 	void showAbout();
 	QMessageBox *makeAbout();
 	static QString platformName();
@@ -116,6 +119,8 @@ private:
 	lc_server_settings *m_server;
 	QString m_joinAddress, m_joinPassword;
 	QPointer<QDialog> m_sheet;
+	QSlider *m_lookSpeed = nullptr;
+	QLabel *m_lookSpeedValue = nullptr;
 	QString m_updateVersion, m_updateUrl;
 	bool m_graphicsLoading = false;
 	QStringList m_pendingLinks;

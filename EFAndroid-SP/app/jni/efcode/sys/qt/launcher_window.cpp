@@ -9,8 +9,18 @@ This file is part of VoyagerSP (GPLv2 or later, like the rest of the engine).
 #include "launcher_window.h"
 #include "dialogs.h"
 #include "instance.h"
+#include "pad_cursor.h"
 
 #include <cmath>
+#include <atomic>
+#include <cerrno>
+#include <cstring>
+#include <memory>
+#include <QPointer>
+#include <QProgressDialog>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "../launcher_titles.h"
 
@@ -205,6 +215,8 @@ void LauncherWindow::build()
 	m_scroll->setHorizontalScrollBarPolicy( Qt::ScrollBarAlwaysOff );
 	m_scroll->setAlignment( Qt::AlignHCenter | Qt::AlignTop );
 	outer->addWidget( m_scroll );
+	if ( deck() )
+		touchScroll( m_scroll );
 
 	QWidget *content = new QWidget;
 	content->setFixedWidth( px( 620 ) );
@@ -288,9 +300,15 @@ QWidget *LauncherWindow::buildHeader()
 	bc->addWidget( m_badgeTitle );
 	bc->addWidget( m_badgeText );
 	bh->addLayout( bc );
-	QPushButton *dl = button( QString::fromUtf8( "Download\xe2\x80\xa6" ), "Open the release page on GitHub" );
-	connect( dl, &QPushButton::clicked, this, [this]() {
-		if ( !m_updateUrl.isEmpty() )
+	/* an AppImage that can replace itself updates in place (no browser: the Steam Deck's Gaming
+	   Mode has no easy way to download and swap the file); otherwise the release page */
+	const bool inPlace = canUpdateInPlace();
+	QPushButton *dl = inPlace ? button( "Update Now", "Download and install the new version" )
+		: button( QString::fromUtf8( "Download\xe2\x80\xa6" ), "Open the release page on GitHub" );
+	connect( dl, &QPushButton::clicked, this, [this, inPlace]() {
+		if ( inPlace )
+			updateNow();
+		else if ( !m_updateUrl.isEmpty() )
 			lc_open_url( B( m_updateUrl ).constData() );
 	} );
 	bh->addWidget( dl );
@@ -524,6 +542,62 @@ QWidget *LauncherWindow::buildControls()
 	gl->setRowMinimumHeight( 0, px( 30 ) );
 	m_controlsHint = label( QString(), 11, QFont::Normal, secondary(), 400 );
 	gl->addWidget( m_controlsHint, 1, 1 );
+
+	/* the controller's look speed (gp_lookSens) in both modes: Holomatch's menus have no setting
+	   for it, single player's Controls menu does (Gamepad look, the same ten steps of 0.25) */
+	gl->addWidget( gridLabelCell( "Controller look:" ), 2, 0 );
+	QHBoxLayout *lh = new QHBoxLayout;
+	lh->setSpacing( px( 8 ) );
+	lh->addWidget( label( "Slow", 11, QFont::Normal, secondary() ) );
+	m_lookSpeed = new QSlider( Qt::Horizontal );
+	m_lookSpeed->setRange( 1, 10 );
+	m_lookSpeed->setPageStep( 1 );
+	m_lookSpeed->setTickPosition( QSlider::TicksBelow );
+	m_lookSpeed->setTickInterval( 1 );
+	m_lookSpeed->setMinimumWidth( px( 200 ) );
+	m_lookSpeed->setToolTip( "How fast the right stick turns the view, in single player and Holomatch" );
+	lh->addWidget( m_lookSpeed, 1 );
+	lh->addWidget( label( "Fast", 11, QFont::Normal, secondary() ) );
+	m_lookSpeedValue = label( QString(), 11, QFont::Normal, secondary() );
+	m_lookSpeedValue->setMinimumWidth( px( 44 ) );
+	lh->addWidget( m_lookSpeedValue );
+	gl->addLayout( lh, 2, 1 );
+	gl->setRowMinimumHeight( 2, px( 30 ) );
+	{
+		lc_cfg c;
+		char path[LC_MAX_PATH];
+		float v = 1.0f;
+		for ( int hm = 1; hm >= 0; --hm ) {		/* single player's wins: its menu sets it too */
+			lc_config_path( B( m_homeBase ).constData(), hm, path, sizeof path );
+			if ( lc_cfg_read( path, &c ) ) {
+				if ( lc_cfg_get( &c, "gp_lookSens" ) )
+					v = lc_cfg_float( &c, "gp_lookSens", v );
+				lc_cfg_free( &c );
+			}
+		}
+		m_lookSpeed->setValue( qBound( 1, int( std::lround( v / 0.25f ) ), 10 ) );
+		m_lookSpeedValue->setText( QString::number( m_lookSpeed->value() * 0.25, 'f', 2 ) + QString::fromUtf8( "\xc3\x97" ) );
+	}
+	QTimer *lookSave = new QTimer( this );
+	lookSave->setSingleShot( true );
+	lookSave->setInterval( 400 );
+	connect( m_lookSpeed, &QSlider::valueChanged, this, [this, lookSave]( int n ) {
+		m_lookSpeedValue->setText( QString::number( n * 0.25, 'f', 2 ) + QString::fromUtf8( "\xc3\x97" ) );
+		lookSave->start();
+	} );
+	connect( lookSave, &QTimer::timeout, this, [this]() {
+		const QByteArray v = QByteArray::number( m_lookSpeed->value() * 0.25, 'f', 2 );
+		char err[512];
+		if ( !lc_config_set_cvar( B( m_homeBase ).constData(), "gp_lookSens", v.constData(), err, sizeof err ) ) {
+			alert( this, Warning, "The look speed couldn't be saved.", U( err ) );
+			return;
+		}
+		/* the player chose: the one-time Deck tuning mustn't override it */
+		lc_write_file_atomic( B( U( lc_homepath() ) + "/.deck-tuning-2-sp" ).constData(), "", 0 );
+		lc_write_file_atomic( B( U( lc_homepath() ) + "/.deck-tuning-2-hm" ).constData(), "", 0 );
+		log( "Launcher: controller look speed " + U( v.constData() ) );
+	} );
+
 	g->content()->addLayout( gl );
 	showControls();
 	return g;
@@ -1316,10 +1390,17 @@ void LauncherWindow::doPlay()
 		extra << "+set" << "in_joystick" << "1";
 		const QString marker = U( lc_homepath() ) + ( m_mode == 0 ? "/.deck-applied-sp" : "/.deck-applied-hm" );
 		const bool firstDeckRun = deck() && !lc_is_file( B( marker ).constData() );
+		/* 1.5.2's controller tuning (softer, curved look stick; no mouse smoothing): deck.cfg has
+		   it; a Deck set up by an older version gets it once (AppRun does the same) */
+		const QString tuned = U( lc_homepath() ) + ( m_mode == 0 ? "/.deck-tuning-2-sp" : "/.deck-tuning-2-hm" );
+		const bool needTuning = deck() && !lc_is_file( B( tuned ).constData() );
 		if ( ( firstDeckRun || deckPending ) && installDeckCfg( deckPending ) ) {
 			lc_write_file_atomic( B( marker ).constData(), "", 0 );
 			extra << "+exec" << "deck.cfg";
-		}
+		} else if ( needTuning )
+			extra << "+seta" << "gp_lookSens" << "0.5" << "+seta" << "j_lookCurve" << "2" << "+seta" << "m_filter" << "0";
+		if ( needTuning )
+			lc_write_file_atomic( B( tuned ).constData(), "", 0 );
 		if ( deckPending ) {
 			lc_store_set( lc_store_shared(), pendingKey, "0" );
 			lc_store_save( lc_store_shared() );
@@ -1358,6 +1439,7 @@ void LauncherWindow::doPlay()
 		return;
 	}
 	lc_store_save( lc_store_shared() );
+	PadCursor::stop();
 	lc_exec( argv, envp.constData() );
 	/* only returns on failure */
 	alert( this, Critical, "The game couldn't be started.", U( strerror( errno ) ) );
@@ -1497,14 +1579,164 @@ void LauncherWindow::checkForUpdatesNow()
 			delete res;
 			return;
 		}
-		if ( res->ok && newer )
+		const bool inPlace = res->ok && newer && canUpdateInPlace() && lc_update_can_install( res );
+		if ( inPlace )
+			ans = alert( this, Info, U( msg ), QString( "You have version %1. Update Now downloads it and replaces this "
+				"AppImage; your settings and saves are kept." ).arg( mine ), QStringList() << "Update Now" << "Later", 0, 1 );
+		else if ( res->ok && newer )
 			ans = alert( this, Info, U( msg ), U( info ), QStringList() << QString::fromUtf8( "Download\xe2\x80\xa6" ) << "Later", 0, 1 );
 		else
 			alert( this, Info, U( msg ), U( info ) );
-		if ( res->ok && newer && ans == 0 && !m_updateUrl.isEmpty() )
+		if ( inPlace && ans == 0 )
+			updateNow();
+		else if ( res->ok && newer && ans == 0 && !m_updateUrl.isEmpty() )
 			lc_open_url( B( m_updateUrl ).constData() );
 		delete res;
 	} );
+}
+
+/* ---- Update Now (Linux AppImage) ---------------------------------------------------------------------------------- */
+
+bool LauncherWindow::canUpdateInPlace()
+{
+	char t[LC_MAX_PATH];
+	return lc_update_self_target( t, sizeof t ) != 0;
+}
+
+namespace {
+struct UpdateProgress {
+	QPointer<QProgressDialog> pd;
+	std::shared_ptr<std::atomic<bool>> cancel;
+	QString version;
+	long long size;
+	int shown;			/* permille last posted (worker thread only) */
+};
+
+/* on the download thread: post the progress to the dialog (only when it moves), stop on Cancel */
+int UpdateProgressCb( void *user, long long got, long long total )
+{
+	UpdateProgress *p = static_cast<UpdateProgress *>( user );
+	if ( *p->cancel )
+		return 1;
+	if ( total <= 0 )
+		total = p->size;
+	if ( total <= 0 )
+		return 0;
+	const int permille = int( qBound( 0LL, got * 1000 / total, 1000LL ) );
+	if ( permille == p->shown )
+		return 0;
+	p->shown = permille;
+	QPointer<QProgressDialog> pd = p->pd;
+	const QString text = QString::fromUtf8( "Downloading Elite Force %1\xe2\x80\xa6\n%2 of %3 MB" ).arg( p->version )
+		.arg( double( got ) / 1048576.0, 0, 'f', 1 ).arg( double( total ) / 1048576.0, 0, 'f', 1 );
+	QMetaObject::invokeMethod( qApp, [pd, permille, text]() {
+		if ( pd ) {
+			pd->setValue( permille );
+			pd->setLabelText( text );
+		}
+	}, Qt::QueuedConnection );
+	return 0;
+}
+}
+
+void LauncherWindow::updateNow()
+{
+	char t[LC_MAX_PATH];
+	if ( !lc_update_self_target( t, sizeof t ) ) {
+		if ( !m_updateUrl.isEmpty() )
+			lc_open_url( B( m_updateUrl ).constData() );
+		return;
+	}
+	const QByteArray target( t );
+	QProgressDialog *pd = new QProgressDialog( QString::fromUtf8( "Checking GitHub for the new version\xe2\x80\xa6" ),
+		"Cancel", 0, 0, this );
+	pd->setWindowTitle( "Update Elite Force" );
+	pd->setWindowModality( Qt::WindowModal );
+	pd->setAutoClose( false );
+	pd->setAutoReset( false );
+	pd->setMinimumDuration( 0 );
+	pd->setMinimumWidth( px( 460 ) );
+	pd->setValue( 0 );
+	pd->show();
+	auto cancel = std::make_shared<std::atomic<bool>>( false );
+	connect( pd, &QProgressDialog::canceled, this, [cancel]() { *cancel = true; } );
+	log( "Updates: Update Now, target " + U( t ) );
+
+	auto *res = new lc_update_result;
+	memset( res, 0, sizeof *res );
+	async( this, [res]() { lc_update_fetch( EF_APP_VERSION, res ); }, [this, res, pd, cancel, target]() {
+		if ( *cancel ) {
+			pd->deleteLater();
+			delete res;
+			return;
+		}
+		const bool newer = res->ok && res->version[0] && lc_version_is_newer( res->version, EF_APP_VERSION );
+		if ( !newer || !lc_update_can_install( res ) ) {
+			pd->deleteLater();
+			if ( res->ok && !newer )
+				alert( this, Info, "You're up to date.", QString( "Elite Force %1 is the newest version." ).arg( U( EF_APP_VERSION ) ) );
+			else if ( alert( this, Warning, "The update couldn't start.",
+				( res->ok ? QString( "This release has no AppImage to install." ) : U( res->problem ) )
+				+ " You can download it from the release page instead.",
+				QStringList() << QString::fromUtf8( "Open Release Page" ) << "Close", 1, 1 ) == 0 && !m_updateUrl.isEmpty() )
+				lc_open_url( B( m_updateUrl ).constData() );
+			delete res;
+			return;
+		}
+		lc_update_save( lc_store_shared(), res, EF_APP_VERSION );
+		m_updateVersion = U( res->version );
+		m_updateUrl = U( res->url );
+		pd->setRange( 0, 1000 );
+		pd->setValue( 0 );
+		pd->setLabelText( QString::fromUtf8( "Downloading Elite Force %1\xe2\x80\xa6" ).arg( m_updateVersion ) );
+		auto *prog = new UpdateProgress{ pd, cancel, m_updateVersion, res->asset.size, -1 };
+		auto *rc = new int( 0 );
+		auto *err = new QByteArray( 512, '\0' );
+		async( this, [res, prog, rc, err, target]() {
+			*rc = lc_update_install( res, target.constData(), UpdateProgressCb, prog, err->data(), size_t( err->size() ) );
+		}, [this, res, prog, rc, err, pd, target]() {
+			const int r = *rc;
+			const QString why = QString::fromUtf8( err->constData() );
+			const QString ver = U( res->version );
+			delete prog;
+			delete rc;
+			delete err;
+			delete res;
+			pd->deleteLater();
+			if ( r < 0 )
+				return;			/* cancelled: nothing changed */
+			if ( r == 0 ) {
+				if ( alert( this, Warning, "The update didn't install.", why + ". You can download it from the release page instead.",
+					QStringList() << QString::fromUtf8( "Open Release Page" ) << "Close", 1, 1 ) == 0 && !m_updateUrl.isEmpty() )
+					lc_open_url( B( m_updateUrl ).constData() );
+				return;
+			}
+			setBadgeShown( false );
+			if ( alert( this, Info, QString( "Elite Force %1 is installed." ).arg( ver ),
+				"Restart to use it. Your settings and saves are kept.", QStringList() << "Restart Now" << "Later", 0, 1 ) != 0 )
+				return;
+			restartFrom( target );
+		} );
+	} );
+}
+
+/* replace this process with the new AppImage (same process: Steam keeps tracking it) */
+void LauncherWindow::restartFrom( const QByteArray &appImage )
+{
+#ifndef _WIN32
+	log( "Updates: restarting from " + U( appImage.constData() ) );
+	if ( !testEnv( "VOYAGERSP_TEST_UPDATE_NOW" ).isEmpty() ) {
+		quitSoon( 300 );		/* the test checks the log and the file, not a new process */
+		return;
+	}
+	char *const argv[] = { const_cast<char *>( appImage.constData() ), const_cast<char *>( "--launcher" ), nullptr };
+	PadCursor::stop();
+	execv( appImage.constData(), argv );
+	alert( this, Warning, "Elite Force couldn't restart.", QString( "Quit and open it again to use the new version (%1)." )
+		.arg( U( strerror( errno ) ) ) );
+#else
+	(void)appImage;
+#endif
 }
 
 void LauncherWindow::showAbout()
@@ -1671,6 +1903,25 @@ void LauncherWindow::runTestHooks()
 	}
 	if ( !testEnv( "VOYAGERSP_TEST_UPDATE_ALERT" ).isEmpty() )
 		QTimer::singleShot( 500, this, [this]() { checkForUpdatesNow(); } );
+	/* Update Now: <dir>/window.png with the badge, <dir>/progress.png mid-download; quits when done */
+	const QString updNow = testEnv( "VOYAGERSP_TEST_UPDATE_NOW" );
+	if ( !updNow.isEmpty() ) {
+		QTimer::singleShot( 800, this, [this, updNow]() {
+			savePng( this, updNow + "/window.png" );
+			/* the Controls group, then a look speed change (written to both configs) */
+			QWidget *grp = m_lookSpeed;
+			while ( grp && !dynamic_cast<Group *>( grp ) )
+				grp = grp->parentWidget();
+			if ( grp )
+				savePng( grp, updNow + "/controls.png" );
+			m_lookSpeed->setValue( 3 );
+			updateNow();
+			QTimer::singleShot( 2500, this, [this, updNow]() {
+				if ( QProgressDialog *pd = findChild<QProgressDialog *>() )
+					savePng( pd, updNow + "/progress.png" );
+			} );
+		} );
+	}
 	const QString link = testEnv( "VOYAGERSP_TEST_LINK" );
 	if ( !link.isEmpty() )
 		QTimer::singleShot( 1000, this, [this, link]() { deliverLink( link ); } );

@@ -141,27 +141,28 @@ static qboolean in_showUICursor = qfalse;
 #endif
 
 /*
-in_menuRelativeMouse (Linux addition): menus normally free the pointer and
-follow its absolute position. Under gamescope (Steam Deck Gaming Mode) the
-Steam Input trackpad moves the view in play, where the pointer is captured in
-relative mode, but not the menu cursor, which reads the free pointer's
-position. With this on, the pointer stays captured in menus too and the menu
-cursor follows SDL's position for it (the sum of the relative motion, kept
-inside the window), so a menu reads the trackpad the same way play does.
-Touch-screen taps still land where they touch: the click carries the touch
-position. 0 (default) = off, 1 = on.
-Off by default: on the Steam Deck it made touch-screen drags move the cursor
-proportionally instead of under the finger.
-in_mouseTrace 1 prints every mouse motion and button event SDL delivers.
+in_menuRelativeMouse (Linux addition, off by default): menus normally free the
+pointer and follow its absolute position, which is what a touch screen needs
+(Steam Deck Gaming Mode turns a touch into a pointer jump to the finger). With
+1, the pointer stays captured in menus too and the menu cursor follows SDL's
+position for it (the sum of the relative motion, kept inside the window); a
+touch then only drags the cursor along, so 1 is for a mouse that sends nothing
+but relative motion. Touch-made mouse motion is ignored in that mode and the
+cursor follows SDL_FINGER* events instead. 0 and 2 = off.
+The gamepad's sticks move the menu cursor in every mode (IN_GamepadMenuCursor):
+Steam Deck's default controller layout makes the right trackpad a right stick.
+in_mouseTrace 1 prints every mouse, touch and stick event SDL delivers; the
+EF_INPUT_TRACE environment variable turns it on from the start and writes it to
+~/ef-input-trace.txt as well (IN_Trace).
 */
 #if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
 static cvar_t *in_menuRelativeMouse = NULL;
 
 static qboolean IN_MenuRelativeMouse( void )
 {
-	// only 1 turns it on: a test build's -1 ("under gamescope") may be in a saved config
-	return ( in_menuRelativeMouse && cl_flexibleDisplay && cl_flexibleDisplay->integer
-		&& in_menuRelativeMouse->integer == 1 ) ? qtrue : qfalse;
+	if ( !in_menuRelativeMouse || !cl_flexibleDisplay || !cl_flexibleDisplay->integer )
+		return qfalse;
+	return in_menuRelativeMouse->integer == 1 ? qtrue : qfalse;
 }
 #else
 #define IN_MenuRelativeMouse( ) qfalse
@@ -170,6 +171,27 @@ static qboolean IN_MenuRelativeMouse( void )
 #define IN_MenuRelativeNow( ) ( IN_MenuRelativeMouse( ) && ( Key_GetCatcher( ) & KEYCATCH_UI ) )
 
 static cvar_t *in_mouseTrace        = NULL;
+static FILE   *in_traceFile         = NULL;
+
+#define IN_TRACING( ) ( in_mouseTrace && in_mouseTrace->integer )
+
+/* in_mouseTrace output: the console, and ~/ef-input-trace.txt when EF_INPUT_TRACE is set
+   (a Steam Deck in Gaming Mode has no easy console, but a launch option can set it) */
+static void QDECL IN_Trace( const char *fmt, ... ) __attribute__ ((format (printf, 1, 2)));
+static void QDECL IN_Trace( const char *fmt, ... )
+{
+	char    text[512];
+	va_list ap;
+
+	va_start( ap, fmt );
+	Q_vsnprintf( text, sizeof( text ), fmt, ap );
+	va_end( ap );
+	Com_Printf( "%s", text );
+	if ( in_traceFile ) {
+		fprintf( in_traceFile, "%u %s", (unsigned)Sys_Milliseconds( ), text );
+		fflush( in_traceFile );
+	}
+}
 
 static cvar_t *in_mouse             = NULL;
 static cvar_t *in_nograb;
@@ -882,6 +904,31 @@ void IN_UpdateMouseMenuPosition( int xabs, int yabs, int *xrelp, int *yrelp ) {
 
 /*
 ===============
+IN_MenuCursorResync
+
+Puts the menu cursor exactly at a window position before a click. The menus get the
+cursor as relative moves and drop them while no menu is up, so it can drift from the
+pointer; a reset to the corner and an absolute move (queued, so in order with the
+other events) leave no drift.
+===============
+*/
+#ifndef __ANDROID__
+static void IN_MenuCursorResync( int xabs, int yabs )
+{
+	int x, y;
+
+	mouse640X = 0.0f;
+	mouse640Y = 0.0f;
+	IN_UpdateMouseMenuPosition( xabs, yabs, &x, &y );
+	if( IN_TRACING( ) )
+		IN_Trace( "[mouse] menu cursor at %d,%d (window %d,%d)\n", x, y, xabs, yabs );
+	Com_QueueEvent( in_eventTime, SE_MOUSE, IN_MENU_CURSOR_RESET, IN_MENU_CURSOR_RESET, 0, NULL );
+	Com_QueueEvent( in_eventTime, SE_MOUSE, x, y, 0, NULL );
+}
+#endif
+
+/*
+===============
 IN_SyncMousePosition
 
 cl_flexibleDisplay tells the UI that it's 640x480. This results in
@@ -1245,6 +1292,10 @@ static int IN_GamepadMenuKey( int button, int defaultKey )
 		case SDL_CONTROLLER_BUTTON_B:          return K_ESCAPE;
 		case SDL_CONTROLLER_BUTTON_START:      return K_ENTER;
 		case SDL_CONTROLLER_BUTTON_BACK:       return K_ESCAPE;
+		// a stick click clicks at the menu cursor: Steam's default Deck layout makes the right
+		// trackpad a right stick, so pressing the trackpad down is a right-stick click
+		case SDL_CONTROLLER_BUTTON_LEFTSTICK:  return K_MOUSE1;
+		case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return K_MOUSE1;
 		case SDL_CONTROLLER_BUTTON_DPAD_UP:    return K_UPARROW;
 		case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  return K_DOWNARROW;
 		case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  return K_LEFTARROW;
@@ -1252,6 +1303,88 @@ static int IN_GamepadMenuKey( int button, int defaultKey )
 	}
 	return defaultKey;
 }
+
+#if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
+/*
+===============
+IN_GamepadMenuCursor
+
+While a menu is up, either stick moves the menu cursor (the EF menus ignore the
+stick keys). Steam Deck's default controller layout makes the right trackpad a
+right stick, so this is also how the trackpad reaches the menus there. Full tilt
+crosses the 640-wide menu in about a second; the squared tilt gives fine control
+near the centre. The system pointer is moved along, so a mouse carries on from
+the cursor.
+===============
+*/
+static void IN_GamepadMenuCursor( void )
+{
+	static int   lastTime;
+	static float accX, accY;
+	static const SDL_GameControllerAxis axes[2][2] = {
+		{ SDL_CONTROLLER_AXIS_LEFTX,  SDL_CONTROLLER_AXIS_LEFTY },
+		{ SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY } };
+	int   now = Sys_Milliseconds( ), dt = now - lastTime;
+	int   i, ww, wh, x, y, xrel, yrel;
+	float vx = 0.0f, vy = 0.0f, step, thr = in_joystickThreshold->value;
+
+	lastTime = now;
+	if ( !gamepad || !cl_flexibleDisplay->integer || !( Key_GetCatcher( ) & KEYCATCH_UI ) ||
+		Cvar_VariableIntegerValue( "ui_bindGrab" ) || thr >= 1.0f ) {
+		accX = accY = 0.0f;
+		return;
+	}
+	if ( dt <= 0 )
+		return;
+	if ( dt > 50 )
+		dt = 50;
+
+	for ( i = 0; i < 2; i++ ) {
+		float ax = SDL_GameControllerGetAxis( gamepad, axes[i][0] ) / 32767.0f;
+		float ay = SDL_GameControllerGetAxis( gamepad, axes[i][1] ) / 32767.0f;
+		float m = sqrtf( ax * ax + ay * ay ), f;
+
+		if ( m <= thr )
+			continue;
+		f = ( m - thr ) / ( 1.0f - thr );
+		if ( f > 1.0f )
+			f = 1.0f;
+		f *= f;
+		vx += ax / m * f;
+		vy += ay / m * f;
+	}
+	if ( vx == 0.0f && vy == 0.0f ) {
+		accX = accY = 0.0f;
+		return;
+	}
+
+	SDL_GetWindowSize( SDL_window, &ww, &wh );
+	if ( ww <= 0 || wh <= 0 )
+		return;
+	step = 640.0f * dt / 1000.0f * wh / 480.0f;   // menu units a second, in window points
+	accX += vx * step;
+	accY += vy * step;
+	xrel = (int)accX;
+	yrel = (int)accY;
+	if ( !xrel && !yrel )
+		return;
+	accX -= xrel;
+	accY -= yrel;
+
+	x = mouseLastX + xrel;
+	y = mouseLastY + yrel;
+	if ( x < 0 ) x = 0;
+	if ( y < 0 ) y = 0;
+	if ( x >= ww ) x = ww - 1;
+	if ( y >= wh ) y = wh - 1;
+	if ( IN_TRACING( ) )
+		IN_Trace( "[pad] menu cursor %d,%d\n", x, y );
+	SDL_WarpMouseInWindow( SDL_window, x, y );
+	IN_UpdateMouseMenuPosition( x, y, &xrel, &yrel );
+	if ( xrel || yrel )
+		Com_QueueEvent( in_eventTime, SE_MOUSE, xrel, yrel, 0, NULL );
+}
+#endif
 
 static void IN_GamepadMove( void )
 {
@@ -1338,6 +1471,9 @@ static void IN_GamepadMove( void )
 			int negKey = negMap[i];
 			int posKey = posMap[i];
 
+			if ( IN_TRACING( ) && ( axis / 4096 != oldAxis / 4096 ) )
+				IN_Trace( "[pad] axis %d %d | catcher 0x%x\n", i, axis, Key_GetCatcher( ) );
+
 			if (in_joystickUseAnalog->integer)
 			{
 				int posAxis = 0, posSign = 0, negAxis = 0, negSign = 0;
@@ -1406,6 +1542,10 @@ static void IN_GamepadMove( void )
 				Com_QueueEvent(in_eventTime, SE_JOYSTICK_AXIS, i, translatedAxes[i], 0, NULL);
 		}
 	}
+
+#if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
+	IN_GamepadMenuCursor( );
+#endif
 }
 
 
@@ -1677,6 +1817,7 @@ static qboolean IN_TouchControlsActive( void )
 	// Gate must stay IDENTICAL to the draw gate in SCR_DrawScreenField so the
 	// overlay can never be active-but-invisible (or drawn-but-dead): only the
 	// console and full menus suppress it; transient cgame catcher bits do not.
+	if ( TC_HiddenByVR( ) ) return qfalse;  // the Quest build: no touch overlay (touch_controls.h)
 	if ( Key_GetCatcher( ) & ( KEYCATCH_CONSOLE | KEYCATCH_UI ) ) return qfalse;
 	if ( clc.state != CA_ACTIVE ) return qfalse;  // not in a live game
 	// EF1 SP: an in-game cinematic overlay stays CA_ACTIVE but covers the HUD — suppress the
@@ -1956,6 +2097,34 @@ static void IN_TouchFinger( SDL_TouchFingerEvent *f, int phase )
 void IN_ClearCrouchToggle( void ) { }
 #endif
 
+#if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
+/*
+===============
+IN_MenuFinger
+
+in_menuRelativeMouse: a touch puts the menu cursor where the finger is. tfinger x/y are
+0..1 across the window; SDL's own pointer is moved there too, so the trackpad carries on
+from the finger's spot.
+===============
+*/
+static void IN_MenuFinger( const SDL_TouchFingerEvent *f )
+{
+	int ww, wh, x, y, xrel, yrel;
+
+	SDL_GetWindowSize( SDL_window, &ww, &wh );
+	if ( ww <= 0 || wh <= 0 )
+		return;
+	x = (int)( f->x * ww );
+	y = (int)( f->y * wh );
+	if( IN_TRACING( ) )
+		IN_Trace( "[mouse] finger %s %.3f,%.3f -> %d,%d\n", f->type == SDL_FINGERDOWN ? "down" : "move", f->x, f->y, x, y );
+	SDL_WarpMouseInWindow( SDL_window, x, y );
+	IN_UpdateMouseMenuPosition( x, y, &xrel, &yrel );
+	if ( xrel || yrel )
+		Com_QueueEvent( in_eventTime, SE_MOUSE, xrel, yrel, 0, NULL );
+}
+#endif
+
 /*
 ===============
 IN_ProcessEvents
@@ -2186,10 +2355,16 @@ static void IN_ProcessEvents( void )
 				if( mouseActive && e.motion.which == SDL_TOUCH_MOUSEID )
 					break;
 #endif
-				if( in_mouseTrace && in_mouseTrace->integer )
-					Com_Printf( "[mouse] t=%u motion which %d pos %d,%d rel %d,%d | active %d catcher 0x%x\n",
+				if( IN_TRACING( ) )
+					IN_Trace( "[mouse] t=%u motion which %d pos %d,%d rel %d,%d | active %d catcher 0x%x\n",
 						(unsigned)e.motion.timestamp, (int)e.motion.which, e.motion.x, e.motion.y,
 						e.motion.xrel, e.motion.yrel, mouseActive, Key_GetCatcher( ) );
+#if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
+				// a relative-mode menu follows a finger from SDL_FINGER* (below): touch-made motion
+				// only moves SDL's relative position, which would drag the cursor proportionally
+				if( e.motion.which == SDL_TOUCH_MOUSEID && mouseActive && IN_MenuRelativeNow( ) )
+					break;
+#endif
 				// a menu under in_menuRelativeMouse reads the position (below), not the deltas
 				if( mouseActive && !IN_MenuRelativeNow( ) )
 				{
@@ -2219,6 +2394,17 @@ static void IN_ProcessEvents( void )
 			case SDL_FINGERDOWN:   IN_TouchFinger( &e.tfinger, 0 ); break;
 			case SDL_FINGERMOTION: IN_TouchFinger( &e.tfinger, 1 ); break;
 			case SDL_FINGERUP:     IN_TouchFinger( &e.tfinger, 2 ); break;
+#elif defined( USE_FLEXIBLE_DISPLAY )
+			case SDL_FINGERDOWN:
+			case SDL_FINGERMOTION:
+			case SDL_FINGERUP:
+				if( IN_TRACING( ) && e.type != SDL_FINGERMOTION )
+					IN_Trace( "[touch] finger %s %.3f,%.3f | active %d catcher 0x%x\n",
+						e.type == SDL_FINGERDOWN ? "down" : "up", e.tfinger.x, e.tfinger.y, mouseActive, Key_GetCatcher( ) );
+				// a relative-mode menu: the cursor goes under the finger
+				if( e.type != SDL_FINGERUP && mouseActive && IN_MenuRelativeNow( ) )
+					IN_MenuFinger( &e.tfinger );
+				break;
 #endif
 
 			case SDL_MOUSEBUTTONDOWN:
@@ -2232,20 +2418,18 @@ static void IN_ProcessEvents( void )
 					if ( e.button.which == SDL_TOUCH_MOUSEID && Key_GetCatcher( ) == 0 )
 						break;
 #endif
-					if( in_mouseTrace && in_mouseTrace->integer )
-						Com_Printf( "[mouse] t=%u button %d %s which %d pos %d,%d | active %d catcher 0x%x\n",
+					if( IN_TRACING( ) )
+						IN_Trace( "[mouse] t=%u button %d %s which %d pos %d,%d | active %d catcher 0x%x\n",
 							(unsigned)e.button.timestamp, e.button.button, e.type == SDL_MOUSEBUTTONDOWN ? "down" : "up",
 							(int)e.button.which, e.button.x, e.button.y, mouseActive, Key_GetCatcher( ) );
 #if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
-					// in_menuRelativeMouse: SDL drops a touch's absolute motion in relative mode, but
-					// its click carries the touch position; move the menu cursor there first
-					if( e.button.which == SDL_TOUCH_MOUSEID && mouseActive && IN_MenuRelativeNow( ) )
-					{
-						int xrel, yrel;
-						IN_UpdateMouseMenuPosition( e.button.x, e.button.y, &xrel, &yrel );
-						if( xrel || yrel )
-							Com_QueueEvent( in_eventTime, SE_MOUSE, xrel, yrel, 0, NULL );
-					}
+					// a click in a menu lands where the pointer is: move the menu cursor there first.
+					// A touch screen's pointer jumps to the finger with the press (Steam Deck Gaming
+					// Mode), and in_menuRelativeMouse drops a touch's absolute motion but its click
+					// carries the touch position.
+					if( e.type == SDL_MOUSEBUTTONDOWN && cl_flexibleDisplay->integer && ( Key_GetCatcher( ) & KEYCATCH_UI ) &&
+						( !mouseActive || ( e.button.which == SDL_TOUCH_MOUSEID && IN_MenuRelativeNow( ) ) ) )
+						IN_MenuCursorResync( e.button.x, e.button.y );
 #endif
 					switch( e.button.button )
 					{
@@ -2548,6 +2732,18 @@ void IN_Init( void *windowData )
 	in_mouse = Cvar_Get( "in_mouse", "1", CVAR_ARCHIVE );
 	in_nograb = Cvar_Get( "in_nograb", "0", CVAR_ARCHIVE );
 	in_mouseTrace = Cvar_Get( "in_mouseTrace", "0", CVAR_TEMP );
+#ifndef __ANDROID__
+	if ( getenv( "EF_INPUT_TRACE" ) && *getenv( "EF_INPUT_TRACE" ) && *getenv( "EF_INPUT_TRACE" ) != '0' ) {
+		const char *home = getenv( "HOME" );
+		Cvar_Set( "in_mouseTrace", "1" );
+		if ( !in_traceFile && home && *home )
+			in_traceFile = fopen( va( "%s/ef-input-trace.txt", home ), "w" );
+		IN_Trace( "[input] trace on; SDL video driver %s, XDG_CURRENT_DESKTOP %s, gamescope %s\n",
+			SDL_GetCurrentVideoDriver( ) ? SDL_GetCurrentVideoDriver( ) : "?",
+			getenv( "XDG_CURRENT_DESKTOP" ) ? getenv( "XDG_CURRENT_DESKTOP" ) : "-",
+			getenv( "GAMESCOPE_WAYLAND_DISPLAY" ) ? "yes" : "no" );
+	}
+#endif
 #if defined( USE_FLEXIBLE_DISPLAY ) && !defined( __ANDROID__ )
 	in_menuRelativeMouse = Cvar_Get( "in_menuRelativeMouse", "0", CVAR_ARCHIVE );
 #endif
@@ -2592,6 +2788,12 @@ void IN_Init( void *windowData )
 	/* Synchronous lifecycle handling — see IN_AndroidLifecycleFilter. */
 	SDL_SetEventFilter( IN_AndroidLifecycleFilter, NULL );
 #else
+#if defined( __linux__ )
+	/* SDL3 opens Steam's on-screen keyboard whenever text input starts and no physical
+	   keyboard is attached (Steam Deck Gaming Mode), which here is every time a menu
+	   opens. Steam+X still brings the keyboard up for typing a save name. */
+	SDL_SetHint( "SDL_ENABLE_SCREEN_KEYBOARD", "0" );
+#endif
 	SDL_StartTextInput( );
 #endif
 
