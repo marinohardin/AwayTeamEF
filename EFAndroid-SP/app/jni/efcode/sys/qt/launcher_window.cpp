@@ -839,7 +839,7 @@ QWidget *LauncherWindow::buildFooter()
 	left->addWidget( v );
 	if ( deck() ) {
 		m_autoBox = new QCheckBox( "Start the last mode automatically" );
-		m_autoBox->setToolTip( "Skip this window and start the mode you played last. Run the app with --launcher to see it again." );
+		m_autoBox->setToolTip( "Skip this window and start the mode you played last. Quitting the game brings you back here." );
 		m_autoBox->setChecked( lc_store_get_bool( lc_store_shared(), LC_KEY_AUTOLAUNCH, 0 ) != 0 );
 		connect( m_autoBox, &QCheckBox::toggled, this, []( bool on ) {
 			lc_store *st = lc_store_shared();

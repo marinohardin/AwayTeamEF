@@ -62,6 +62,9 @@ void lc_quit_to_launcher( int quitSignal );
    the matching arguments (VOYAGERSP_TEST_NORELAUNCH: log only). */
 void lc_relaunch_at_exit( int mode );
 int lc_relaunch_pending( void );		/* -3 none, else the mode */
+/* that command line, NULL-terminated; returns its length (the strings are static) */
+#define LC_RELAUNCH_ARGS	8
+int lc_relaunch_argv( int mode, const char **argv );
 
 /* ---- Delete Saves & Settings (§5.4) --------------------------------------------- */
 /* homepath only if a real dir (not a link) directly in its parent and named

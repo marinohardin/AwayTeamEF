@@ -302,6 +302,27 @@ static void TestMask( void )
 	CHECK_STR( out, "abc" );
 }
 
+static void TestRelaunchArgs( void )
+{
+	const char *a[LC_RELAUNCH_ARGS];
+
+	/* Quit asks for the launcher by name, or "start the last mode automatically" (Steam Deck)
+	   starts the game again */
+#ifdef _WIN32
+	CHECK( lc_relaunch_argv( -1, a ) == 1 && !a[1] );
+#else
+	CHECK( lc_relaunch_argv( -1, a ) == 2 && !a[2] );
+	CHECK_STR( a[1], LC_LAUNCHER_ARG );
+#endif
+	CHECK( lc_relaunch_argv( -2, a ) == 2 && !a[2] );
+	CHECK_STR( a[1], LC_CHOOSE_FOLDER_ARG );
+	CHECK( lc_relaunch_argv( 0, a ) == 4 && !a[4] );
+	CHECK_STR( a[3], "0" );
+	CHECK( lc_relaunch_argv( 1, a ) == 4 && !a[4] );
+	CHECK_STR( a[2], "com_holomatch" );
+	CHECK_STR( a[3], "1" );
+}
+
 static void TestRelaunchDecision( void )
 {
 	/* (VOYAGERSP_TEST_NORELAUNCH is set in main: the exit handler only logs) */
@@ -400,6 +421,7 @@ int main( void )
 	TestBrightnessOverflow( );
 	TestClientArgs( );
 	TestMask( );
+	TestRelaunchArgs( );
 	TestRelaunchDecision( );
 	TestDelete( );
 	return TEST_DONE( );
