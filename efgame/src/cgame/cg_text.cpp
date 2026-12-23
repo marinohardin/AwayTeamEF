@@ -730,6 +730,27 @@ void CG_DrawCenterString( void )
 
 /*
 ===================
+CG_DrawSaveNotice
+
+"Game Saved" after a save the player asked for. Not a center print: single player's
+CG_DrawScoreboard is always true in play, so those only show with the game paused,
+and turning them on would bring up messages the original game never showed.
+===================
+*/
+void CG_DrawSaveNotice( void )
+{
+	const char	*text = "Game Saved";
+	const float	*color = CG_FadeColor( cg.saveNoticeTime, 2000 );
+
+	if ( !color ) {
+		return;
+	}
+	CG_DrawBigString( ( SCREEN_WIDTH - BIGCHAR_WIDTH * CG_DrawStrlen( text ) ) / 2, SCREEN_HEIGHT * 0.25, text, color[3] );
+}
+
+
+/*
+===================
 CG_SearchTextPrecache
 ===================
 */

@@ -2255,7 +2255,7 @@ static void SP_SaveGameInternal(const char* name, qboolean bEAUTO){
     // A save the player asked for (a menu save, `save`, the Instant Save key) says so on screen, to
     // this copy only (client 0: a co-op host's own screen, never sent to the guest). The game's own
     // saves (autosave checkpoints, the holodeck's) stay quiet.
-    if( !internalSave ) I_SendServerCmd( 0, "cp \"Game Saved\"" );
+    if( !internalSave ) I_SendServerCmd( 0, "savenotice" );
 }
 
 // Public save entry (the `save` console command, deferred-autosave writer, quick-save): always eFULL, exactly
