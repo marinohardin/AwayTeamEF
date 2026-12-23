@@ -2622,6 +2622,9 @@ static void Q3_SetPlayerTeam( int entID, const char *teamName )
 
 	newTeam = (team_t)GetIDForString( teamTable, teamName );
 
+	extern qboolean G_PlayerModelIsDisguise( void );	// g_client.cpp
+	extern void G_SetPlayerHazardSuit( qboolean now );
+
 	if ( ent->s.number == 0 )
 	{//Disguise hack
 		if ( ent->client->playerTeam == TEAM_STARFLEET && newTeam == TEAM_DISGUISE )
@@ -2642,20 +2645,15 @@ static void Q3_SetPlayerTeam( int entID, const char *teamName )
 			//need to set the weapon too
 			Q3_SetWeapon( 0, "scavenger" );
 		}
-		else if ( ent->client->playerTeam == TEAM_DISGUISE && newTeam == TEAM_STARFLEET )
-		{
+		else if ( newTeam == TEAM_STARFLEET && ( ent->client->playerTeam == TEAM_DISGUISE || G_PlayerModelIsDisguise() ) )
+		{//Issue #26: also when a reload or a level change already made the player Starfleet again
+		 //while the disguise models stayed on, or the revert did nothing and the disguise stayed for good
 			//need to set an anim too!  Else when change models current frame is out of range
 			SetUpperAnim( 0, TORSO_WEAPONIDLE3 );
 			SetLowerAnim( 0, BOTH_STAND2 );
 
-			if ( g_sex->string[0] == 'f' )
-			{
-				gi.SendConsoleCommand( "headModel alexa/default; torsoModel hazardfemale/default; legsModel hazardfemale/default\n");
-			}
-			else
-			{
-				gi.SendConsoleCommand( "headModel munro/default; torsoModel hazard/default; legsModel hazard/default\n");
-			}
+			//the female head is "alexandria" (there is no "alexa" model: the revert left her headless)
+			G_SetPlayerHazardSuit( qfalse );
 		}
 	}
 

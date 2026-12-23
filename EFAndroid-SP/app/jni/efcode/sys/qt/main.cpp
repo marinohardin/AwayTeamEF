@@ -8,6 +8,7 @@ This file is part of VoyagerSP (GPLv2 or later, like the rest of the engine).
 ===========================================================================
 */
 
+#include "pad_cursor.h"
 #include "launcher_window.h"
 #include "dialogs.h"
 #include "instance.h"
@@ -244,6 +245,8 @@ int main( int argc, char **argv )
 	w.raise();
 	w.activateWindow();
 	w.runTestHooks();
+	if ( Ui::deck() )
+		PadCursor::start( &app );		/* Gaming Mode: the sticks and trackpad move the pointer */
 	if ( chooseFolder )
 		QTimer::singleShot( 100, &w, [&w]() { w.openChooserSlot(); } );
 	if ( !links.isEmpty() ) {

@@ -1990,6 +1990,13 @@ static struct {
 #define LC_CURLOPT_NOSIGNAL			99
 #define LC_CURLOPT_HTTPHEADER		10023
 #define LC_CURLOPT_ACCEPT_ENCODING	10102
+#define LC_CURLOPT_NOPROGRESS		43
+#define LC_CURLOPT_XFERINFODATA		10057
+#define LC_CURLOPT_XFERINFOFUNCTION	20219
+#define LC_CURLOPT_LOW_SPEED_LIMIT	19
+#define LC_CURLOPT_LOW_SPEED_TIME	20
+#define LC_CURLOPT_MAX_RECV_SPEED_LARGE	30146
+#define LC_CURLE_ABORTED_BY_CALLBACK	42
 #define LC_CURLINFO_RESPONSE_CODE	0x200002
 #define LC_CURL_GLOBAL_DEFAULT		3
 
@@ -2138,5 +2145,117 @@ int lc_http_get( const char *url, const char *const *headers, int timeoutSeconds
 		*len = b.len;
 	if ( status )
 		*status = code;
+	return LC_HTTP_OK;
+}
+
+typedef struct {
+	FILE *f;
+	int failed;
+	lc_http_progress_fn progress;
+	void *user;
+} httpFile_t;
+
+static size_t HttpFileWrite( char *data, size_t size, size_t nmemb, void *user )
+{
+	httpFile_t *h = user;
+	size_t n = size * nmemb;
+	if ( fwrite( data, 1, n, h->f ) != n ) {
+		h->failed = 1;
+		return 0;
+	}
+	return n;
+}
+
+/* curl's xferinfo callback: curl_off_t is 64-bit on every platform we build */
+static int HttpFileProgress( void *user, long long dltotal, long long dlnow, long long ultotal, long long ulnow )
+{
+	httpFile_t *h = user;
+	(void)ultotal;
+	(void)ulnow;
+	return h->progress ? h->progress( h->user, dlnow, dltotal ) : 0;
+}
+
+int lc_http_download( const char *url, const char *const *headers, const char *path, int stallSeconds,
+	lc_http_progress_fn progress, void *user, long *status, char *err, size_t errSize )
+{
+	static lc_mutex *lock;
+	CURL *c;
+	struct curl_slist *list = NULL;
+	httpFile_t h;
+	char ebuf[256] = "";
+	int rc, i;
+	long code = 0;
+
+	if ( status )
+		*status = 0;
+	if ( !lock )
+		lock = lc_mutex_new( );
+	lc_mutex_lock( lock );
+	rc = CurlLoad( );
+	lc_mutex_unlock( lock );
+	if ( !rc ) {
+		lc_snprintf( err, errSize, "HTTP isn't available (no libcurl)" );
+		return LC_HTTP_UNAVAILABLE;
+	}
+	memset( &h, 0, sizeof( h ) );
+	h.progress = progress;
+	h.user = user;
+	h.f = lc_fopen( path, "wb" );
+	if ( !h.f ) {
+		lc_snprintf( err, errSize, "Couldn't write %s (%s)", path, strerror( errno ) );
+		return LC_HTTP_FAILED;
+	}
+	c = curl.init( );
+	if ( !c ) {
+		fclose( h.f );
+		lc_snprintf( err, errSize, "HTTP isn't available" );
+		return LC_HTTP_UNAVAILABLE;
+	}
+	for ( i = 0; headers && headers[i]; i++ )
+		list = curl.slist_append( list, headers[i] );
+	curl.setopt( c, LC_CURLOPT_URL, url );
+	curl.setopt( c, LC_CURLOPT_WRITEFUNCTION, HttpFileWrite );
+	curl.setopt( c, LC_CURLOPT_WRITEDATA, &h );
+	curl.setopt( c, LC_CURLOPT_NOPROGRESS, 0L );
+	curl.setopt( c, LC_CURLOPT_XFERINFOFUNCTION, HttpFileProgress );
+	curl.setopt( c, LC_CURLOPT_XFERINFODATA, &h );
+	curl.setopt( c, LC_CURLOPT_ERRORBUFFER, ebuf );
+	curl.setopt( c, LC_CURLOPT_CONNECTTIMEOUT, 15L );
+	curl.setopt( c, LC_CURLOPT_LOW_SPEED_LIMIT, 1L );
+	curl.setopt( c, LC_CURLOPT_LOW_SPEED_TIME, (long)( stallSeconds > 0 ? stallSeconds : 30 ) );
+	if ( lc_test_env( "VOYAGERSP_TEST_HTTP_RATE" ) ) {		/* tests: a slow download, bytes a second */
+		long long rate = atoll( lc_env( "VOYAGERSP_TEST_HTTP_RATE" ) );
+		if ( rate > 0 )
+			curl.setopt( c, LC_CURLOPT_MAX_RECV_SPEED_LARGE, rate );
+	}
+	curl.setopt( c, LC_CURLOPT_FOLLOWLOCATION, 1L );
+	curl.setopt( c, LC_CURLOPT_NOSIGNAL, 1L );
+	if ( list )
+		curl.setopt( c, LC_CURLOPT_HTTPHEADER, list );
+	rc = curl.perform( c );
+	curl.getinfo( c, LC_CURLINFO_RESPONSE_CODE, &code );
+	if ( list )
+		curl.slist_free_all( list );
+	curl.cleanup( c );
+	if ( fclose( h.f ) != 0 )
+		h.failed = 1;
+	if ( status )
+		*status = code;
+	if ( rc == LC_CURLE_ABORTED_BY_CALLBACK ) {
+		lc_snprintf( err, errSize, "Cancelled" );
+		return LC_HTTP_CANCELLED;
+	}
+	if ( h.failed ) {
+		lc_snprintf( err, errSize, "Couldn't write %s (the disk may be full)", path );
+		return LC_HTTP_FAILED;
+	}
+	if ( rc ) {
+		lc_snprintf( err, errSize, "%s", ebuf[0] ? ebuf : curl.strerror_( rc ) );
+		return LC_HTTP_FAILED;
+	}
+	if ( code && ( code < 200 || code > 299 ) ) {
+		lc_snprintf( err, errSize, "The server answered %ld", code );
+		return LC_HTTP_FAILED;
+	}
 	return LC_HTTP_OK;
 }
