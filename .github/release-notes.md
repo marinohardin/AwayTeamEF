@@ -22,6 +22,9 @@ The launcher on each platform helps you point the game at your data. **Every pla
 ### Linux & Steam Deck
 - **Quit brings you back to the launcher** when "Start the last mode automatically" is on. Before, the game started again straight away, so there was no way back to the launcher.
 
+### Meta Quest 2 (experimental alpha)
+- **Play the campaign, co-op and Holomatch in VR** as a standalone Quest app, no PC needed. It's still new and has had little testing on real headsets, so keep a backup of your saves. It's a separate APK on this release: see the [Quest install guide](https://github.com/marinohardin/AwayTeamEF/blob/main/docs/vr/INSTALL-QUEST.md).
+
 ### Co-op
 - **@VERSION@ plays with 1.5.0, 1.5.1 and 1.5.2**, in either direction. The fixes above apply on each player's own copy.
 
