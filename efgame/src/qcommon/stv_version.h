@@ -1,9 +1,11 @@
 // Current version of the single player game
 
-// desktop: the app's version, worded as the engine's (qcommon/q_shared.h in the engine);
-// EF_APP_VERSION comes from efgame/CMakeLists.txt
+// desktop and Quest: the app's version, worded as the engine's (qcommon/q_shared.h in the engine);
+// EF_APP_VERSION comes from efgame/CMakeLists.txt (Quest: android/CMakeLists.txt)
 #if defined( EF_APP_VERSION )
-#if defined( __APPLE__ )
+#if defined( EF_QUEST )
+#define	Q3_VERSION		"AwayTeamEF for Meta Quest " EF_APP_VERSION
+#elif defined( __APPLE__ )
 #define	Q3_VERSION		"AwayTeamEF for Mac " EF_APP_VERSION
 #elif defined( _WIN32 )
 #define	Q3_VERSION		"AwayTeamEF for Windows " EF_APP_VERSION
