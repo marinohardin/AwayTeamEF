@@ -5167,7 +5167,7 @@ void vk_initialize( void )
 	vk_create_geometry_buffers( vk.geometry_buffer_size_new );
 	vk.geometry_buffer_size_new = 0;
 
-	vk_create_storage_buffer( MAX_FLARES * vk.storage_alignment );
+	vk_create_storage_buffer( NUM_COMMAND_BUFFERS * MAX_FLARES * vk.storage_alignment );	// flare tests: a set per command buffer
 
 	vk_create_shader_modules();
 
@@ -9465,6 +9465,18 @@ void vk_end_frame( void )
 #ifdef EF_VR
 	vk_vr_end_frame();
 #endif
+
+	if ( vk.fragmentStores && r_flares->integer )
+	{
+		// the flare tests' results, for RB_TestFlare to read after this frame's fence
+		VkMemoryBarrier barrier;
+
+		barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+		barrier.pNext = NULL;
+		barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+		barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+		qvkCmdPipelineBarrier( vk.cmd->command_buffer, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, NULL, 0, NULL );
+	}
 
 	VK_CHECK( qvkEndCommandBuffer( vk.cmd->command_buffer ) );
 
