@@ -18,6 +18,7 @@ The launcher on each platform helps you point the game at your data. **Every pla
 ### Everyone
 - **Light flares hold steady.** The glow around lights could flicker for a frame or more while you moved, most of all at high frame rates. It now stays steady, as in the original game.
 - **"Game Saved" shows while you play.** 1.5.2 was meant to add this message for quicksaves, but it stayed hidden during play. It now appears for two seconds and fades out.
+- **The pause menu no longer blinks as it opens.** It used to show for one frame, vanish for one, then come back.
 
 ### Linux & Steam Deck
 - **Quit brings you back to the launcher** when "Start the last mode automatically" is on. Before, the game started again straight away, so there was no way back to the launcher.
