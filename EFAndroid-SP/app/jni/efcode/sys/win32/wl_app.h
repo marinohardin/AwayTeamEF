@@ -25,7 +25,7 @@ extern "C" {
 }
 
 #ifndef EF_APP_VERSION
-#define EF_APP_VERSION "1.5.2"
+#define EF_APP_VERSION "1.5.3"
 #endif
 
 namespace wl {

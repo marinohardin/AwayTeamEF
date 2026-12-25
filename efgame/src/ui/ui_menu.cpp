@@ -1423,7 +1423,10 @@ void InGame_MenuInit( void )
 	s_ingame_menu.closing					= NULL;
 	s_ingame_menu.draw						= InGame_MenuDraw;
 	s_ingame_menu.key						= InGame_MenuKey;
-	s_ingame_menu.fullscreen				= qtrue;
+	// drawn over the paused game, as UI_FrameTop_Graphics sets on every draw. Starting it as qtrue left
+	// the game out of the first frame, so the save thumbnail's menu-less frame (SP_ArmMenuSuppress) came
+	// second and the menu blinked: menu, game, menu.
+	s_ingame_menu.fullscreen				= qfalse;
 	s_ingame_menu.descX						= MENU_DESC_X;
 	s_ingame_menu.descY						= MENU_DESC_Y;
 	s_ingame_menu.listX						= 230;

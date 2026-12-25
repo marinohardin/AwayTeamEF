@@ -2575,6 +2575,7 @@ static void CG_Draw2D( void )
 	if ( !CG_DrawScoreboard() ) {
 		CG_DrawCenterString();
 	}
+	CG_DrawSaveNotice();
 	COOP_DrawStatus();
 
 	if (cg.showInformation)

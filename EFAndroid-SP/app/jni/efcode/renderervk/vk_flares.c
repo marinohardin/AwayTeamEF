@@ -61,7 +61,8 @@ typedef struct flare_s {
 	struct		flare_s	*next;		// for active chain
 
 	int			addedFrame;
-	uint32_t	testCount;
+	uint32_t	testedFrames;		// bit per command buffer: its result slot holds a test of this flare
+	qboolean	haveResult;			// a test's result has been read
 
 	portalView_t portalView;
 	int			frameSceneNum;
@@ -196,9 +197,8 @@ void RB_AddFlare( void *surface, int fogNum, vec3_t point, vec3_t color, vec3_t 
 #endif
 		f->visible = qfalse;
 		f->fadeTime = backEnd.refdef.time - 2000;
-		f->testCount = 0;
-	} else {
-		++f->testCount;
+		f->testedFrames = 0;
+		f->haveResult = qfalse;
 	}
 
 	f->addedFrame = backEnd.viewParms.frameCount;
@@ -322,25 +322,29 @@ static void RB_TestFlare( flare_t *f ) {
 	window-x, window-y and world-z: if test dot is not covered by
 	any world geometry - it will invoke fragment shader which will
 	fill storage buffer at desired location, then we discard fragment.
-	In next frame we read storage buffer: if there is a non-zero value
-	then our flare WAS visible (as we're working with 1-frame delay),
-	multisampled image will cause multiple fragment shader invocations.
+	When the same command buffer comes round again we read storage buffer:
+	if there is a non-zero value then our flare WAS visible (as we're working
+	with NUM_COMMAND_BUFFERS frames of delay), multisampled image will cause
+	multiple fragment shader invocations.
+
+	Each command buffer has its own result slot, because vk_begin_frame waited
+	only for this one's previous frame: the frame before the current one may
+	still be running, and its vertex shader clears the result before its
+	fragment shader sets it. With one slot shared by all frames a visible flare
+	read as hidden now and then, and strobed (issue #24).
 */
 
 	// we neeed only single uint32_t but take care of alignment
-	offset = (f - r_flareStructs) * vk.storage_alignment;
+	offset = ( vk.cmd_index * MAX_FLARES + ( f - r_flareStructs ) ) * vk.storage_alignment;
 
-	if ( f->testCount ) {
-		uint32_t *cnt = (uint32_t*)(vk.storage.buffer_ptr + offset);
-		if ( *cnt )
-			visible = qtrue;
-		else
-			visible = qfalse;
-
-		f->testCount = 1;
+	if ( f->testedFrames & ( 1 << vk.cmd_index ) ) {
+		const volatile uint32_t *cnt = (const volatile uint32_t*)(vk.storage.buffer_ptr + offset);
+		visible = *cnt ? qtrue : qfalse;
+		f->haveResult = qtrue;
 	} else {
-		visible = qfalse;
+		visible = f->visible;	// no result yet: as it was
 	}
+	f->testedFrames |= 1 << vk.cmd_index;
 
 	// reset test result in storage buffer
 	// *((uint32_t*)(vk.storage.buffer_ptr + offset)) = 0x00;
@@ -530,8 +534,8 @@ void RB_RenderFlares( void ) {
 		f->drawIntensity = 0;
 		if ( f->frameSceneNum == backEnd.viewParms.frameSceneNum && FLARE_IN_VIEW( f ) ) {
 			RB_TestFlare( f );
-			if ( f->testCount == 0 ) {
-				// recently added, wait 1 frame for test result
+			if ( !f->haveResult ) {
+				// recently added, wait for the first test result
 			} else if ( f->drawIntensity ) {
 				draw = qtrue;
 			} else {

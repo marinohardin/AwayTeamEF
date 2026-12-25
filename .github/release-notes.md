@@ -11,29 +11,22 @@
 
 > **Windows:** if Windows reports "Bad Image … 0xc0e90002", Smart App Control is blocking the unsigned build. Code signing will be in a future build. You may have to search for how to work around this.
 
-The launcher on each platform helps you point the game at your data. **Every platform plays co-op with every other**: a Mac can host a Windows PC or a Steam Deck, and the other way round. Both players need 1.5.0 or later: 1.5.2 plays co-op with 1.5.0 and 1.5.1.
+The launcher on each platform helps you point the game at your data. **Every platform plays co-op with every other**: a Mac can host a Windows PC or a Steam Deck, and the other way round. Both players need 1.5.0 or later: @VERSION@ plays co-op with 1.5.0, 1.5.1 and 1.5.2.
 
 ## What's new in @VERSION@
 
-### Highlights
-- **Meta Quest 2 (experimental alpha).** Play the campaign, co-op and Holomatch in VR as a standalone Quest app, no PC needed. It's new and has had little testing on real headsets, so keep a backup of your saves. It's a separate APK on this release: see the [Quest install guide](https://github.com/marinohardin/AwayTeamEF/blob/main/docs/vr/INSTALL-QUEST.md).
+### Everyone
+- **Light flares hold steady.** The glow around lights could flicker for a frame or more while you moved, most of all at high frame rates. It now stays steady, as in the original game.
+- **"Game Saved" shows while you play.** 1.5.2 was meant to add this message for quicksaves, but it stayed hidden during play. It now appears for two seconds and fades out.
+- **The pause menu no longer blinks as it opens.** It used to show for one frame, vanish for one, then come back.
 
 ### Linux & Steam Deck
-- **Update Now.** The Linux launcher downloads the new version itself, shows its progress, checks it against GitHub's checksum and replaces the AppImage, then restarts. On a Steam Deck in Gaming Mode there's no browser or Desktop Mode trip any more. (This helps from the next update on: getting 1.5.2 is still the old way.)
-- **A calmer right stick.** On the Deck, the look stick turns at half its old top speed and small tilts turn slowly for aiming. Change it with the launcher's new **Controller look** slider (single player and Holomatch) or single player's Gamepad look.
-- **The sticks and trackpad work in menus.** Either stick moves the menu cursor; A or pressing the trackpad clicks. Steam's default Deck layout makes the right trackpad a stick, so it moves the cursor too. A tap on the touchscreen clicks exactly where you touch.
-- **The controller works in the launcher.** The sticks and trackpad move the pointer, A or a trackpad press clicks, B closes a dialog, and the D-pad scrolls. Drag the page with a finger to scroll it.
-- **The on-screen keyboard stops popping up** every time a menu opens in Gaming Mode. Press Steam+X when you want it, to type a save name.
-- **No extra smoothing on a mouse trackpad** in play. For aim that follows your finger exactly, set the right trackpad to **As Mouse** in the game's Steam controller layout.
+- **Quit brings you back to the launcher** when "Start the last mode automatically" is on. Before, the game started again straight away, so there was no way back to the launcher.
 
-### Single player & everyone
-- **Saves replace an older save of the same name on Windows.** Quicksave, autosave checkpoints and the holodeck's exit save used to keep the first file ever written, so `load quik` brought back an old game and leaving the VOY13 holodeck could strand you. They now overwrite, and a save that can't be written says so in red in the console.
-- **Quicksave tells you it worked.** "Game Saved" shows on screen, and the Load menu lists it as "Quicksave - <map>". Saves are also sorted by date correctly across a new year.
-- **The Infiltration disguise comes off.** After the Scavenger mission you're back in the Hazard suit, even if you reloaded while disguised. Games that kept the disguise into later missions are repaired when the next level starts. A save made while still disguised in that mission keeps the disguise, as it should.
-- **Leaning is smooth.** The lean moves every frame instead of in steps, on high-refresh displays especially.
-- **Music changes mid-level play the right track** instead of restarting the level's first one, and model changes during play show at once.
+### Meta Quest 2 (experimental alpha)
+- **Play the campaign, co-op and Holomatch in VR** as a standalone Quest app, no PC needed. It's still new and has had little testing on real headsets, so keep a backup of your saves. It's a separate APK on this release: see the [Quest install guide](https://github.com/marinohardin/AwayTeamEF/blob/main/docs/vr/INSTALL-QUEST.md).
 
 ### Co-op
-- **1.5.2 plays with 1.5.0 and 1.5.1.** The save and disguise fixes apply when the host runs 1.5.2; smooth lean applies on each player's own screen.
+- **@VERSION@ plays with 1.5.0, 1.5.1 and 1.5.2**, in either direction. The fixes above apply on each player's own copy.
 
 Thanks to **Noah Metzger (Chomenor)** for cMod's game modules, used by Holomatch.

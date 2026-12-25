@@ -87,6 +87,11 @@ static void CG_ServerCommand( void ) {
 		return;
 	}
 
+	if ( !strcmp( cmd, "savenotice" ) ) {	// a save the player asked for (sp_bridge.cpp SP_SaveGameInternal)
+		cg.saveNoticeTime = cg.time;
+		return;
+	}
+
 	if ( !strcmp( cmd, "cs" ) ) {
 		CG_ConfigStringModified();
 		return;

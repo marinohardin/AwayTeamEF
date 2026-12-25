@@ -203,6 +203,8 @@ if(EF_VR)
   # EF_QUEST (q_shared.h): the desktop blocks with a Quest counterpart: "AwayTeamEF for Meta Quest
   # <version>", the menus' Quit back to the start screen, the Loopback Host Fix, cMod's paks
   target_compile_definitions(main PRIVATE EF_QUEST)
+  # the single-player menus' corner text too (efgame/src/qcommon/stv_version.h)
+  target_compile_definitions(efui PRIVATE EF_QUEST EF_APP_VERSION="${EF_APP_VERSION}")
   # the launchers' core for the Loopback Host Fix's public address (lc_nat.c: NAT-PMP, UPnP); only
   # what quest_jni.c uses is linked. GOG unpacking (for the start screen's liblauncher.so below)
   # when make-apk.sh built a static liblzma (EF_LZMA_PREFIX); libmain never pulls it in.

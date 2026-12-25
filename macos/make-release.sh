@@ -103,8 +103,20 @@ cp "$APP/Contents/Resources/AppIcon.icns" "$STAGE/.VolumeIcon.icns"
 RW="$DIST/$BASE-rw.dmg"
 rm -f "$RW" "$DIST/$BASE.dmg"
 [ -d "/Volumes/$VOL" ] && hdiutil detach -quiet "/Volumes/$VOL" 2>/dev/null || true
-hdiutil create -quiet -volname "$VOL" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$RW"
-MNT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW" | awk -F'\t' '/\/Volumes\//{print $NF}')"
+# Finder or Spotlight can hold the volume for a few seconds, and a detached image can stay busy
+# for a moment too (CI's Macs do this): try again, and show hdiutil's reason if it never works.
+retry() {	# COMMAND...: up to 6 times, 3 seconds apart
+	n=1
+	until out="$("$@" 2>&1)"; do
+		echo "NOTE: $1 $2 failed (try $n of 6): $out" >&2
+		[ $n -lt 6 ] || return 1
+		n=$((n + 1)); sleep 3
+	done
+}
+retry hdiutil create -volname "$VOL" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$RW"
+ATTACHED="$(hdiutil attach -readwrite -noverify -noautoopen "$RW")"
+MNT="$(echo "$ATTACHED" | awk -F'\t' '/\/Volumes\//{print $NF}')"
+DEV="$(echo "$ATTACHED" | awk '/^\/dev\/disk/{print $1; exit}')"	# the whole disk
 SetFile -a C "$MNT" 2>/dev/null || true		# show .VolumeIcon.icns as the disk's icon
 if ! osascript <<EOF_AS
 tell application "Finder"
@@ -134,8 +146,12 @@ then
 	echo "WARNING: Finder didn't lay out the DMG window (allow this terminal to control Finder in System Settings > Privacy & Security > Automation); the DMG works, unstyled" >&2
 fi
 sync
-hdiutil detach -quiet "$MNT" || { sleep 2; hdiutil detach -force -quiet "$MNT"; }
-hdiutil convert -quiet "$RW" -format UDZO -imagekey zlib-level=9 -o "$DIST/$BASE.dmg"
+detach() {	# by device: a try that only got as far as unmounting leaves no $MNT for the next
+	[ -e "$DEV" ] || return 0
+	hdiutil detach "$DEV" || hdiutil detach -force "$DEV"
+}
+retry detach "$DEV"
+retry hdiutil convert "$RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DIST/$BASE.dmg"
 rm -f "$RW"
 if [ -n "$IDENTITY" ]; then
 	codesign --force --timestamp --sign "$IDENTITY" "$DIST/$BASE.dmg"

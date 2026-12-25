@@ -309,24 +309,39 @@ int lc_relaunch_pending( void )
 	return pendingRelaunch;
 }
 
+int lc_relaunch_argv( int mode, const char **argv )
+{
+	int n = 0;
+
+	argv[n++] = lc_self_command( );
+	if ( mode == -1 ) {
+#ifndef _WIN32
+		/* the launcher itself: a Steam Deck set to start the last mode automatically would
+		   otherwise start the game again, and Quit could never get back to the launcher.
+		   (Windows has no such setting, and its launcher runs inside the game's own program) */
+		argv[n++] = LC_LAUNCHER_ARG;
+#endif
+	} else if ( mode == -2 )
+		argv[n++] = LC_CHOOSE_FOLDER_ARG;
+	else if ( mode == 0 || mode == 1 ) {
+		argv[n++] = "+set";
+		argv[n++] = "com_holomatch";
+		argv[n++] = mode ? "1" : "0";
+	}
+	argv[n] = NULL;
+	return n;
+}
+
 static void DoRelaunch( void )
 {
-	const char *argv[8];
+	const char *argv[LC_RELAUNCH_ARGS];
 	char err[256], cmdline[512];
-	int n = 0, i;
+	int n, i;
 	long pid;
 
 	if ( pendingRelaunch == -3 || pendingDelete )
 		return;
-	argv[n++] = lc_self_command( );
-	if ( pendingRelaunch == -2 )
-		argv[n++] = LC_CHOOSE_FOLDER_ARG;
-	else if ( pendingRelaunch == 0 || pendingRelaunch == 1 ) {
-		argv[n++] = "+set";
-		argv[n++] = "com_holomatch";
-		argv[n++] = pendingRelaunch ? "1" : "0";
-	}
-	argv[n] = NULL;
+	n = lc_relaunch_argv( pendingRelaunch, argv );
 	cmdline[0] = 0;
 	for ( i = 0; i < n; i++ ) {
 		lc_strlcat( cmdline, i ? " " : "\"", sizeof( cmdline ) );

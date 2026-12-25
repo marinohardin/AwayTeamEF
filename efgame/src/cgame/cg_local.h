@@ -360,6 +360,8 @@ typedef struct {
 	char		centerPrint[1024];
 	int			centerPrintLines;
 
+	int			saveNoticeTime;		// "Game Saved" since (CG_DrawSaveNotice)
+
 	// Scrolling text, caption text and LCARS text use this
 	char		printText[MAX_PRINTTEXT][128];	
 	int			printTextY;			 	
@@ -720,6 +722,7 @@ void CG_DrawScrollText( void );
 void CG_DrawCaptionText( void );
 void CG_DrawGameText( void );
 void CG_DrawCenterString( void ); 
+void CG_DrawSaveNotice( void );
 void CG_DrawLCARSText(void);
 
 

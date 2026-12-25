@@ -38,8 +38,8 @@ shown version falls back to `version`.
 | Guest-only code: input, sound, rendering, HUD, launcher look | Nothing |
 
 To bump the compat version, set `VSP_COOP_COMPAT` and `LC_COOP_COMPAT` to the version being
-released, e.g. `"1.5.3"`. From then on, 1.5.3 and later pair with each other but not with 1.5.2
-and earlier, and the sheet says so ("Another version: the host runs Elite Force 1.5.2 ...").
+released, e.g. `"1.5.9"`. From then on, 1.5.9 and later pair with each other but not with 1.5.8
+and earlier, and the sheet says so ("Another version: the host runs Elite Force 1.5.8 ...").
 
 ## The guards
 
